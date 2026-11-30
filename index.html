@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find places to visit, choose your stops and plan each day of your trip.">
+  <meta name="theme-color" content="#f7f7f6">
+  <title>Smart Trip Planner</title>
+  <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./css/style.css">
+  <!-- Google Maps style nonce -->
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <script defer src="./js/web-url.js"></script>
+  <script defer src="./js/api.js"></script>
+  <script defer src="./js/calendar.js"></script>
+  <script defer src="./vendor/leaflet.js"></script>
+  <script defer src="./js/map.js"></script>
+  <script defer src="./js/budget-notes.js"></script>
+  <script defer src="./js/form.js"></script>
+  <script defer src="./js/weather.js"></script>
+  <script defer src="./js/places.js"></script>
+  <script defer src="./js/workspace.js"></script>
+  <script defer src="./js/map-ui.js"></script>
+  <script defer src="./js/plan.js"></script>
+  <script defer src="./js/saved.js"></script>
+  <script defer src="./js/app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m5 9v-2a4 4 0 0 0-3-4"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7m19 7h-5"/><circle cx="16" cy="14" r="1"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c1 10-3 15-9 15a6 6 0 0 1-6-6C5 6 14 8 20 4ZM4 21c2-4 5-6 9-9"/></symbol>
+    <symbol id="i-museum" viewBox="0 0 24 24"><path d="m3 9 9-5 9 5H3Zm1 11h16M7 12v5m5-5v5m5-5v5"/></symbol>
+    <symbol id="i-landmark" viewBox="0 0 24 24"><path d="M4 20V7h3v3h3V4h4v6h3V7h3v13H4Zm6 0v-4a2 2 0 1 1 4 0v4"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20H5v-7L16 2l6 6-9 9M14 4l6 6"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 6h7a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h7"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M14 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10l-6 6Zm0 0v-5a1 1 0 0 1 1-1h5M8 8h8m-8 4h5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V4h6v2m3 0-1 15H7L6 6m4 4v7m4-7v7"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.8-7.9 5.5 5.5 0 0 1 10.5-1.7A4.8 4.8 0 1 1 18 18Z"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1-.8-7.9 5.5 5.5 0 0 1 10.5-1.7A4.8 4.8 0 1 1 18 15H7Zm3 3-1 3m7-3-1 3"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9m7-1v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <div class="brand">
+        <img class="brand-icon" src="./favicon.svg" width="32" height="32" alt="">
+        <span>Smart Trip Planner</span>
+      </div>
+      <nav class="header-actions" aria-label="Main navigation">
+        <button id="open-planner" class="nav-item" type="button" aria-current="page">Planner</button>
+        <button id="open-saved" class="nav-item" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Trip history</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell" id="main-content" tabindex="-1">
+    <p class="local-file-notice" id="local-file-notice" hidden>To search for cities, run <code>npm start</code> and <a href="http://127.0.0.1:3000/">open the local app</a>.</p>
+    <form class="trip-form" id="trip-form" novalidate autocomplete="off" aria-labelledby="basics-title">
+      <ol class="trip-steps" aria-label="Trip planning steps">
+        <li id="step-basics" aria-current="step"><span>1</span> Trip details</li>
+        <li id="step-preferences"><span>2</span> Preferences</li>
+      </ol>
+
+      <section id="trip-basics" class="wizard-step" aria-labelledby="basics-title">
+        <div class="intro">
+          <h1 id="basics-title" tabindex="-1">Where are you going?</h1>
+          <p>Choose your destination and travel dates.</p>
+        </div>
+        <div class="form-fields">
+          <div class="field-row city-field">
+            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span>
+            <div class="field">
+              <label for="city">City</label>
+              <div class="city-combobox">
+                <input id="city" name="city" type="text" placeholder="e.g. Riga, Paris" required maxlength="120"
+                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="city-options"
+                  aria-describedby="city-status" enterkeyhint="search" spellcheck="false">
+                <ul id="city-options" class="city-options" role="listbox" aria-label="City suggestions" hidden></ul>
+              </div>
+              <p id="city-status" class="field-status" role="status" hidden></p>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span>
+            <div class="field">
+              <span class="field-label" id="departure-date-label">Travel dates</span>
+              <button id="departure-date" class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog"
+                aria-labelledby="departure-date-label departure-date-value">
+                <span id="departure-date-value">Select dates</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="return-date-field" class="field-row" hidden>
+            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span>
+            <div class="field">
+              <span class="field-label" id="return-date-label">Return date</span>
+              <button id="return-date" class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog"
+                aria-labelledby="return-date-label return-date-value">
+                <span id="return-date-value">Select a date</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg></span>
+            <div class="field">
+              <label for="people">Number of travellers</label>
+              <input id="people" name="people" type="number" min="1" step="1" value="1" required inputmode="numeric">
+            </div>
+          </div>
+        </div>
+        <p id="basics-status" class="field-status form-feedback" role="status" hidden></p>
+        <div class="form-actions">
+          <button id="cancel-edit" class="button button-quiet" type="button" hidden>Back to your plan</button>
+          <button id="continue-trip" class="button button-primary" type="submit">Continue</button>
+        </div>
+      </section>
+
+      <section id="trip-preferences" class="wizard-step" aria-labelledby="preferences-title" hidden>
+        <div class="intro">
+          <h1 id="preferences-title" tabindex="-1">Plan your trip</h1>
+          <p id="trip-recap" class="trip-recap"></p>
+        </div>
+        <div class="form-fields">
+          <fieldset class="planning-method">
+            <legend>Planning method</legend>
+            <div class="interest-options">
+              <label class="interest-option">
+                <svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>
+                <span class="planning-option-copy">
+                  <strong id="manual-plan-label">Plan it myself</strong>
+                  <span id="manual-plan-description">Choose places and organise your days.</span>
+                </span>
+                <input id="manual-plan" type="radio" name="planning-method" value="manual" checked
+                  aria-labelledby="manual-plan-label" aria-describedby="manual-plan-description">
+              </label>
+              <label class="interest-option">
+                <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>
+                <span class="planning-option-copy">
+                  <strong id="automatic-plan-label">Plan automatically</strong>
+                  <span id="automatic-plan-description">Get a daily itinerary based on your interests and the available forecast.</span>
+                </span>
+                <input id="automatic-plan" type="radio" name="planning-method" value="automatic"
+                  aria-labelledby="automatic-plan-label" aria-describedby="automatic-plan-description">
+              </label>
+            </div>
+          </fieldset>
+          <fieldset class="interests">
+            <legend>Interests <span class="optional">Optional</span></legend>
+            <div class="interest-options">
+              <label class="interest-option">
+                <svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>
+                <span>Nature</span><input type="checkbox" name="interest" value="nature">
+              </label>
+              <label class="interest-option">
+                <svg class="icon" aria-hidden="true"><use href="#i-museum"/></svg>
+                <span>Museums</span><input type="checkbox" name="interest" value="museum">
+              </label>
+              <label class="interest-option">
+                <svg class="icon" aria-hidden="true"><use href="#i-landmark"/></svg>
+                <span>History and culture</span><input type="checkbox" name="interest" value="culture">
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="field-row budget-field">
+            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-wallet"/></svg></span>
+            <div class="field">
+              <label for="budget">Trip budget <span class="optional">Optional</span></label>
+              <div class="amount-field">
+                <input id="budget" name="budget" type="number" min="0" step="0.01" placeholder="Amount" inputmode="decimal" aria-describedby="budget-currency">
+                <span id="budget-currency" class="amount-currency">EUR</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p id="preferences-status" class="field-status form-feedback" role="status" hidden></p>
+        <div class="form-actions">
+          <button id="back-trip" class="button button-quiet" type="button">Back</button>
+          <button id="create-trip" class="button button-primary" type="submit">Explore places</button>
+        </div>
+      </section>
+    </form>
+
+    <section id="trip-results" class="trip-layout" aria-labelledby="results-title" hidden>
+      <nav class="workspace-nav" aria-label="Trip workspace">
+        <button class="nav-item" type="button" data-trip-tool="places" aria-label="Explore" aria-current="location">
+          <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="workspace-tooltip" aria-hidden="true">Explore</span>
+        </button>
+        <button id="open-shortlist" class="nav-item" type="button" aria-label="Places to visit" aria-haspopup="dialog" aria-controls="shortlist-dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span class="workspace-tooltip" aria-hidden="true">Places to visit</span>
+        </button>
+        <button id="open-itinerary" class="nav-item" type="button" aria-label="Itinerary" aria-haspopup="dialog" aria-controls="shortlist-dialog" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg><span class="workspace-tooltip" aria-hidden="true">Itinerary</span>
+        </button>
+        <button class="nav-item" type="button" data-trip-tool="budget" aria-label="Budget">
+          <svg class="icon" aria-hidden="true"><use href="#i-wallet"/></svg><span class="workspace-tooltip" aria-hidden="true">Budget</span>
+        </button>
+        <button class="nav-item" type="button" data-trip-tool="notes" aria-label="Notes">
+          <svg class="icon" aria-hidden="true"><use href="#i-note"/></svg><span class="workspace-tooltip" aria-hidden="true">Notes</span>
+        </button>
+      </nav>
+      <div class="workspace-flow">
+        <header class="workspace-header">
+          <div class="trip-banner">
+            <div>
+              <h1 id="results-title" tabindex="-1"></h1>
+              <p id="results-location" class="trip-location" hidden></p>
+              <div class="trip-details">
+                <span><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span id="results-dates"></span></span>
+                <span><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span id="results-people"></span></span>
+              </div>
+            </div>
+            <button id="edit-trip" class="button button-outline" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>Edit trip
+            </button>
+          </div>
+        </header>
+        <div class="workspace-content">
+          <p id="workspace-status" class="field-status workspace-status" role="status" hidden></p>
+          <div id="explore-workspace" class="workspace-section">
+            <section class="explore" aria-labelledby="recommendations-title">
+              <h2 id="recommendations-title" tabindex="-1"><button class="section-toggle" type="button" aria-expanded="true" aria-controls="recommendations-title-content"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-pin"/></svg>Explore places<svg class="icon section-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h2>
+              <div id="recommendations-title-content" class="section-content">
+                <div class="discovery-controls">
+                  <div class="place-search-form" role="search" aria-label="Place search">
+                    <label for="place-search">Find a place</label>
+                    <div class="place-search-field">
+                      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+                      <input id="place-search" type="search" maxlength="120" autocomplete="off" placeholder="Search by name" aria-controls="recommendation-list">
+                    </div>
+                  </div>
+                  <fieldset id="place-filter" class="category-filter">
+                    <legend>Category</legend>
+                    <label id="preferred-filter" hidden><input type="radio" name="place-category" value="preferred"><span>My interests</span></label>
+                    <label><input type="radio" name="place-category" value="all" checked><span>All</span></label>
+                    <label><input type="radio" name="place-category" value="nature"><span>Nature</span></label>
+                    <label><input type="radio" name="place-category" value="museum"><span>Museums</span></label>
+                    <label><input type="radio" name="place-category" value="culture"><span>History and culture</span></label>
+                  </fieldset>
+                </div>
+                <div class="recommendation-toolbar">
+                  <h3 id="recommendation-heading">Recommended places</h3>
+                  <nav id="place-pages" class="place-pagination" aria-label="Place results" hidden>
+                    <button id="previous-places" class="button button-outline icon-button" type="button" aria-label="Previous results page"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                    <span id="place-page" aria-live="polite"></span>
+                    <button id="more-places" class="button button-outline icon-button" type="button" aria-label="Next results page"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                  </nav>
+                </div>
+                <div id="recommendation-state" class="itinerary-empty" role="status" hidden>
+                  <strong></strong><p></p>
+                </div>
+                <div id="recommendation-list" class="explore-list" role="region" aria-labelledby="recommendation-heading"></div>
+                <p id="places-status" class="field-status" role="status" hidden></p>
+                <button id="retry-places" class="button button-outline" type="button" hidden>Retry place search</button>
+              </div>
+            </section>
+          </div>
+
+          <section id="budget-panel" class="workspace-section records-panel" aria-labelledby="budget-title">
+            <h2 id="budget-title" tabindex="-1"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="budget-title-content"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-wallet"/></svg>Trip budget<svg class="icon section-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h2>
+            <div id="budget-title-content" class="section-content" hidden>
+              <dl class="budget-overview">
+                <div><dt>Budget</dt><dd id="budget-stat"></dd></div>
+                <div><dt>Recorded spending</dt><dd id="spent-stat"></dd></div>
+                <div><dt>Remaining</dt><dd id="remaining-stat"></dd></div>
+              </dl>
+              <p id="legacy-budget" class="muted field-status" hidden></p>
+              <p id="other-spending" class="muted" hidden></p>
+              <form id="budget-limit-form" class="budget-limit-form" novalidate>
+                <div class="field">
+                  <label for="trip-budget-amount">Budget limit</label>
+                  <div class="amount-field">
+                    <input id="trip-budget-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Optional" aria-describedby="budget-limit-currency">
+                    <span id="budget-limit-currency" class="amount-currency">EUR</span>
+                  </div>
+                </div>
+                <button class="button button-outline" type="submit">Set budget</button>
+              </form>
+              <h3>Expenses</h3>
+              <form id="expense-form" class="expense-form" novalidate>
+                <div class="field">
+                  <label for="expense-name">Expense name</label>
+                  <input id="expense-name" maxlength="100" required placeholder="e.g. Museum tickets">
+                </div>
+                <div class="field">
+                  <label for="expense-category">Expense category</label>
+                  <select id="expense-category">
+                    <option>Activities</option><option>Food</option><option>Transport</option>
+                    <option>Accommodation</option><option>Other</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="expense-amount">Amount</label>
+                  <div class="amount-field">
+                    <input id="expense-amount" type="number" min="0.01" step="0.01" inputmode="decimal" aria-describedby="expense-currency" required>
+                    <span id="expense-currency" class="amount-currency">EUR</span>
+                  </div>
+                </div>
+                <button class="button button-primary" type="submit">Add expense</button>
+              </form>
+              <p id="expense-status" class="field-status" role="status" hidden></p>
+              <p id="expense-empty" class="itinerary-empty">No expenses recorded yet.</p>
+              <ul id="expense-list" aria-label="Recorded expenses"></ul>
+            </div>
+          </section>
+
+          <section id="notes-panel" class="workspace-section records-panel" aria-labelledby="notes-title">
+            <h2 id="notes-title" tabindex="-1"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="notes-title-content"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-note"/></svg>Trip notes<svg class="icon section-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h2>
+            <div id="notes-title-content" class="section-content" hidden>
+              <label class="field-label" for="trip-notes">Notes</label>
+              <textarea id="trip-notes" rows="10" maxlength="10000" placeholder="Booking references, opening hours, or things to remember"></textarea>
+            </div>
+          </section>
+        </div>
+
+      </div>
+
+      <div id="plan-action-bar" class="plan-action-bar" aria-label="Trip planning" role="region" hidden>
+        <div class="plan-action-selection">
+          <p id="plan-action-count"></p>
+          <button id="view-shortlist" class="button button-quiet" type="button" aria-haspopup="dialog" aria-controls="shortlist-dialog">
+            View list<svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+          </button>
+        </div>
+        <button id="auto-plan" class="button button-primary" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg><span>Plan my trip</span>
+        </button>
+      </div>
+      <p id="place-selection-status" class="visually-hidden" role="status"></p>
+
+      <aside id="map-panel" class="trip-map-panel" aria-labelledby="map-title">
+        <div class="map-heading">
+          <div>
+            <h2 id="map-title" class="icon-heading"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-map"/></svg>Trip map</h2>
+            <p id="map-summary" class="muted"></p>
+          </div>
+          <button id="map-back-to-itinerary" class="button button-outline" type="button" aria-haspopup="dialog" aria-controls="shortlist-dialog" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Back to itinerary
+          </button>
+          <div id="map-scope-field" class="map-scope-actions" hidden>
+            <a id="map-directions" class="button button-quiet" target="_blank" rel="noopener noreferrer" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>Walking directions
+            </a>
+            <select id="map-scope" aria-label="Map scope">
+              <option value="day">This day</option>
+              <option value="trip">All days</option>
+            </select>
+          </div>
+        </div>
+        <div class="trip-map-frame">
+          <div id="trip-map" class="trip-map" role="region" aria-label="Interactive trip map" tabindex="-1"></div>
+          <section id="map-place-details" class="map-place-details" aria-labelledby="map-place-name" hidden>
+            <div class="map-place-header">
+              <div id="map-place-icon" aria-hidden="true"></div>
+              <div>
+                <p id="map-place-category" class="muted"></p>
+                <h3 id="map-place-name" tabindex="-1"></h3>
+              </div>
+              <button id="close-map-place" class="button button-quiet icon-button" type="button" aria-label="Close place details">
+                <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+              </button>
+            </div>
+            <p id="map-poi-status" class="muted" role="status" hidden></p>
+            <div class="map-place-info">
+              <div>
+                <p id="map-place-address" class="muted"></p>
+                <p id="map-place-hours" class="muted"></p>
+                <p id="map-place-price" class="muted"></p>
+              </div>
+              <div id="map-place-photo"></div>
+            </div>
+            <div class="map-place-actions">
+              <button id="add-map-place" class="button button-primary" type="button"></button>
+              <span id="map-place-picked" class="map-place-picked" role="status" tabindex="-1" hidden></span>
+              <button id="locate-map-place" class="button button-quiet" type="button">Show in list</button>
+              <a id="map-next-stop" class="button button-quiet" target="_blank" rel="noopener noreferrer" hidden>Walk to next stop</a>
+              <div id="map-place-links"></div>
+            </div>
+          </section>
+        </div>
+        <p id="map-feedback" class="field-status" role="status" hidden></p>
+      </aside>
+
+      <dialog id="shortlist-dialog" class="shortlist-dialog" aria-labelledby="shortlist-title">
+        <header class="shortlist-heading">
+          <div>
+            <h2 id="shortlist-title" class="icon-heading" tabindex="-1"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-list"/></svg><span>Places to visit</span></h2>
+            <p id="shortlist-count" class="muted" role="status"></p>
+          </div>
+          <button id="close-shortlist" class="button button-quiet icon-button" type="button" aria-label="Close trip window" autofocus>
+            <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </header>
+        <p id="popup-storage-status" class="field-status" role="status" hidden></p>
+        <div id="trip-dialog-body" class="trip-dialog-body">
+          <div id="shortlist-selection">
+            <p id="shortlist-empty" class="muted">Add the places you want to visit from Explore or the map.</p>
+            <ul id="shortlist" class="shortlist" role="list" aria-label="Selected places"></ul>
+          </div>
+          <div id="plan-preparing" class="plan-preparing" role="status" hidden>
+            <span class="plan-spinner" aria-hidden="true"></span>
+            <div>
+              <strong>Preparing your itinerary</strong>
+              <p>Checking the forecast and arranging your stops.</p>
+            </div>
+          </div>
+          <section id="day-workspace" aria-labelledby="shortlist-title" hidden>
+            <div class="itinerary-tools">
+              <span id="stop-count" class="count"></span>
+              <button id="view-day-map" class="button button-quiet" type="button" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>View day on map
+              </button>
+            </div>
+            <div class="day-toolbar" id="workspace-days">
+              <div class="day-controls" id="day-controls" role="group" aria-label="Trip day">
+                <button id="prev-day" class="button button-outline icon-button" type="button" aria-label="Previous day">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+                </button>
+                <button id="active-day" class="date-trigger explore-date" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog"
+                  aria-labelledby="day-label active-day-value">
+                  <span><strong id="day-label"></strong><span id="active-day-value"></span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>
+                </button>
+                <button id="next-day" class="button button-outline icon-button" type="button" aria-label="Next day">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                </button>
+              </div>
+              <div class="weather" aria-label="Weather forecast for the selected day">
+                <span id="weather-icon" class="choice-icon"></span>
+                <div role="status">
+                  <strong id="weather-title">Weather forecast</strong>
+                  <p id="weather-detail" class="muted"></p>
+                </div>
+                <button id="retry-weather" class="button button-quiet" type="button" hidden>Try again</button>
+              </div>
+              <div class="day-strip" id="day-strip" role="group" aria-label="Nearby trip days" hidden></div>
+              <p id="drag-hint" class="drag-hint" hidden>Drop on a day to move the stop, or on a stop to reorder.</p>
+            </div>
+
+            <section class="itinerary-body" id="itinerary-panel" aria-labelledby="day-stops-title">
+              <h3 id="day-stops-title">Stops for this day</h3>
+              <div id="plan-empty" class="itinerary-empty" hidden>
+                <p>No stops planned for this day.</p>
+              </div>
+              <div id="plan-days" class="itinerary-days"></div>
+              <div id="plan-summary" hidden>
+                <dl class="totals">
+                  <div><dt>Known trip costs</dt><dd id="known-total"></dd></div>
+                  <div id="budget-summary" hidden><dt>Trip budget</dt><dd id="budget-total"></dd></div>
+                  <div id="unpriced-summary" hidden><dt>Prices to check</dt><dd id="unpriced-total"></dd></div>
+                </dl>
+              </div>
+            </section>
+            <div class="plan-feedback" id="plan-feedback" hidden>
+              <p id="plan-status" class="field-status" role="status" hidden></p>
+              <button id="undo-stop" class="button button-quiet" type="button" hidden>Undo</button>
+            </div>
+          </section>
+          <div id="popup-explore" hidden></div>
+        </div>
+        <div id="shortlist-footer" class="trip-dialog-footer" hidden>
+          <button id="plan-from-shortlist" class="button button-primary" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg><span>Plan my trip</span>
+          </button>
+        </div>
+        <div id="itinerary-footer" class="trip-dialog-footer" hidden>
+          <button id="add-more-places" class="button button-primary" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add more places
+          </button>
+        </div>
+        <div id="browse-footer" class="trip-dialog-footer" hidden>
+          <button id="back-to-itinerary" class="button button-quiet" type="button">Back to itinerary</button>
+          <button id="plan-added-places" class="button button-primary" type="button" disabled>Add to itinerary</button>
+        </div>
+      </dialog>
+    </section>
+
+    <section class="saved-section" id="saved-trips" aria-labelledby="saved-title" hidden>
+      <div class="results-top">
+        <div class="intro">
+          <h1 id="saved-title" tabindex="-1">Trip history</h1>
+          <p>Reopen trips saved in this browser.</p>
+        </div>
+        <button id="new-trip" class="button button-primary" type="button">New trip</button>
+      </div>
+      <p id="saved-empty" class="itinerary-empty">Your saved trips will appear here.</p>
+      <div id="saved-list"></div>
+      <p id="saved-status" class="field-status" role="status" hidden></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>Smart Trip Planner</span>
+      <div class="attributions">
+        <span>Data sources</span>
+        <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
+        <a href="https://checktheview.com/developers/api" target="_blank" rel="noopener noreferrer">Check The View</a>
+        <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="calendar-dialog" class="calendar-dialog" aria-labelledby="calendar-title">
+    <div class="calendar-heading">
+      <h2 id="calendar-title">Select a date</h2>
+      <button id="calendar-close" class="button button-quiet icon-button" type="button" aria-label="Close calendar">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <p id="calendar-hint" class="calendar-hint" role="status" hidden></p>
+    <div class="calendar-nav">
+      <button id="calendar-prev" class="button button-outline icon-button" type="button" aria-label="Previous month">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+      </button>
+      <p id="calendar-month" aria-live="polite"></p>
+      <button id="calendar-next" class="button button-outline icon-button" type="button" aria-label="Next month">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+      </button>
+    </div>
+    <div class="calendar-week" aria-hidden="true">
+      <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+    </div>
+    <div id="calendar-days" class="calendar-days" role="group" aria-label="Calendar days"></div>
+  </dialog>
+
+  <dialog id="change-dialog" aria-labelledby="change-title">
+    <form method="dialog">
+      <h2 id="change-title">Trip changes could not be saved</h2>
+      <p class="muted">Check your browser’s site storage settings. If you switch trips now, your unsaved changes will be lost.</p>
+      <div class="dialog-actions">
+        <button class="button button-primary" value="cancel" autofocus>Keep editing</button>
+        <button class="button button-outline" value="discard">Switch trips</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p class="shell">Enable JavaScript in your browser to use the trip planner.</p></noscript>
+</body>
+</html>

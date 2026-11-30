@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: smart-trip-planner
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: OPENWEATHER_API_KEY
+        sync: false
+      - key: GEOAPIFY_API_KEY
+        sync: false
