@@ -8,6 +8,7 @@ import { findPlacePhoto, photoFileName, photoItemId } from "./api/photos.mjs";
 import { createAttractionLookup } from "./api/attractions.mjs";
 import { buildTripPlan, readPlanDetails } from "./api/planner.mjs";
 
+// Only serve the public files listed here.
 const staticFiles = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
@@ -15,6 +16,7 @@ const staticFiles = new Map([
   ["/css/style.css", ["css/style.css", "text/css; charset=utf-8"]],
   ["/js/app.js", ["js/app.js", "text/javascript; charset=utf-8"]],
   ["/js/calendar.js", ["js/calendar.js", "text/javascript; charset=utf-8"]],
+  ["/js/trip-destinations.js", ["js/trip-destinations.js", "text/javascript; charset=utf-8"]],
   ["/js/web-url.js", ["js/web-url.js", "text/javascript; charset=utf-8"]],
   ["/js/api.js", ["js/api.js", "text/javascript; charset=utf-8"]],
   ["/js/map.js", ["js/map.js", "text/javascript; charset=utf-8"]],
@@ -80,6 +82,7 @@ function readPlaceSearch(params) {
   return { ...location, interests, offset, name };
 }
 
+// Limit the streamed JSON before handing trip details to the planner.
 async function readPlanRequest(request) {
   const type = request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
   if (type !== "application/json") throw new ServiceError(415, "Send the trip preferences as JSON.");
@@ -101,6 +104,7 @@ async function readPlanRequest(request) {
   }
 }
 
+// Keep recent provider responses and enforce a per-provider request limit.
 function createProviderLookup(key, unavailableMessage) {
   const cache = new Map();
   let windowStart = Date.now();
@@ -114,6 +118,7 @@ function createProviderLookup(key, unavailableMessage) {
     if (previous && previous.expires > now) return previous.value;
     if (previous) cache.delete(query);
 
+    // Cached results do not count toward the provider request limit.
     if (now - windowStart >= quotaWindow) {
       requests = 0;
       windowStart = now;
@@ -149,6 +154,7 @@ export function createTripServer({
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Content-Security-Policy", `default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org ${photoSources}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
     const controller = new AbortController();
+    // Stop upstream work if the browser disconnects before the response is sent.
     response.once("close", () => {
       if (!response.writableEnded) controller.abort();
     });
@@ -156,7 +162,8 @@ export function createTripServer({
     try {
       const url = new URL(request.url, "http://localhost");
       const isApi = url.pathname.startsWith("/api/");
-      const methods = url.pathname === "/api/itinerary" ? ["POST"] : isApi ? ["GET"] : ["GET", "HEAD"];
+      let methods = isApi ? ["GET"] : ["GET", "HEAD"];
+      if (url.pathname === "/api/itinerary") methods = ["POST"];
       if (!methods.includes(request.method)) {
         response.setHeader("Allow", methods.join(", "));
         return sendJson(response, 405, { error: "Request method not supported." });
@@ -203,6 +210,7 @@ export function createTripServer({
             if (!openWeatherKey || !(error instanceof ServiceError)) throw error;
           }
         }
+        // Fall back to OpenWeather if Geoapify cannot supply any cities.
         if (!cities.length && (openWeatherKey || !geoapifyKey)) {
           cities = await lookupOpenWeather(`cities:${query}`, key => searchCities(query, key, controller.signal, fetchUpstream));
         }
@@ -219,13 +227,14 @@ export function createTripServer({
 
       if (url.pathname === "/api/itinerary") {
         const trip = await readPlanRequest(request);
-        const { city, interests } = trip;
+        const { interests } = trip;
         const { signal } = controller;
+        // The planner supplies the city for each destination's lookups.
         const plan = await buildTripPlan(trip, {
           signal,
-          getForecast: () => getForecast(city, signal),
-          recommend: () => recommendAttractions(city, interests),
-          findMore: geoapifyKey ? () => lookupGeoapify(JSON.stringify([city.lat, city.lon, interests, 0, ""]),
+          getForecast: city => getForecast(city, signal),
+          recommend: city => recommendAttractions(city, interests),
+          findMore: geoapifyKey ? city => lookupGeoapify(JSON.stringify([city.lat, city.lon, interests, 0, ""]),
             key => searchPlaces(city, interests, 0, key, signal, fetchUpstream)) : undefined,
         });
         if (!signal.aborted) sendJson(response, 200, plan);
@@ -235,11 +244,17 @@ export function createTripServer({
       if (url.pathname === "/api/places") {
         const { lat, lon, interests, offset, name } = readPlaceSearch(url.searchParams);
         const city = { lat, lon };
-        const places = name
-          ? await lookupGeoapify(JSON.stringify([lat, lon, interests, offset, name]),
-            key => searchPlaces(city, interests, offset, key, controller.signal, fetchUpstream, name))
-          : offset ? { places: [], nextOffset: null } : await recommendAttractions(city, interests);
-        if (!controller.signal.aborted) sendJson(response, 200, places);
+        // Name searches use Geoapify. The ranked catalog fits in one API response.
+        let results;
+        if (name) {
+          results = await lookupGeoapify(JSON.stringify([lat, lon, interests, offset, name]),
+            key => searchPlaces(city, interests, offset, key, controller.signal, fetchUpstream, name));
+        } else if (offset === 0) {
+          results = await recommendAttractions(city, interests);
+        } else {
+          results = { places: [], nextOffset: null };
+        }
+        if (!controller.signal.aborted) sendJson(response, 200, results);
         return;
       }
 
@@ -249,6 +264,7 @@ export function createTripServer({
       const [filename, mimeType] = asset;
       const data = await readFile(new URL(filename, import.meta.url));
       if (filename === "index.html" && googleMapsBrowserKey) {
+        // Google Maps needs extra origins and a fresh nonce for the page's scripts and styles.
         const nonce = randomBytes(18).toString("base64");
         const googleResources = "https://*.googleapis.com https://*.gstatic.com https://*.google.com";
         response.setHeader("Content-Security-Policy", [

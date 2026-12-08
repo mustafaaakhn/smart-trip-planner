@@ -8,29 +8,37 @@ const weatherKinds = {
   mixed: { title: "Mixed conditions", icon: "cloud" },
 };
 let weatherRequest;
-let weatherError = false;
+let weatherErrors = new Set();
 let weatherDays = new Map();
 
 function resetWeather() {
   weatherRequest?.controller.abort();
   weatherRequest = null;
-  weatherError = false;
+  weatherErrors = new Set();
   weatherDays = new Map();
 }
 
+// Load each destination's forecast and keep only the dates spent there.
 function loadWeather() {
   if (!trip) return;
   if (weatherRequest) return weatherRequest.promise;
   const request = { controller: new AbortController() };
   weatherRequest = request;
-  weatherError = false;
+  weatherErrors = new Set();
   renderForecastState();
-  request.promise = getWeather(trip.city, request.controller.signal)
-    .then(days => {
-      if (weatherRequest === request) weatherDays = new Map(days.map(day => [day.day, day]));
-    })
-    .catch(() => {
-      if (weatherRequest === request) weatherError = true;
+  // Only the current trip's request can update the forecast.
+  const forecasts = tripDestinations().map(({ city, arrival, departure }) =>
+    getWeather(city, request.controller.signal)
+      .then(days => days.filter(({ day }) => day >= arrival && day <= departure))
+      .catch(() => null));
+  request.promise = Promise.all(forecasts)
+    .then(results => {
+      if (weatherRequest !== request) return;
+      weatherDays = new Map();
+      for (const [index, days] of results.entries()) {
+        if (days === null) weatherErrors.add(index);
+        else for (const day of days) weatherDays.set(day.day, day);
+      }
     })
     .finally(() => {
       if (weatherRequest === request) {
@@ -39,6 +47,13 @@ function loadWeather() {
       }
     });
   return request.promise;
+}
+
+// Use the forecasts that came back with an automatically generated itinerary.
+function applyPlanWeather(plan) {
+  weatherDays = new Map(plan.weather?.map(day => [day.day, day]));
+  const failures = plan.weatherFailures ?? (plan.weather === null ? [0] : []);
+  weatherErrors = new Set(failures);
 }
 
 function weatherPriority(day) {
@@ -51,6 +66,7 @@ function renderWeather() {
   const weatherIcon = byId("weather-icon");
   weatherIcon.replaceChildren(icon(info?.icon || "cloud"));
   weatherIcon.dataset.condition = forecast?.condition || "";
+  const weatherError = weatherErrors.has(activeDestinationIndex());
   byId("retry-weather").hidden = !weatherError;
   let title = info?.title || "No forecast for this day";
   let detail = "Forecasts are available up to five days ahead.";
@@ -59,6 +75,7 @@ function renderWeather() {
     detail = "";
   } else if (weatherError) {
     title = "Could not load the forecast";
+    detail = "";
   } else if (forecast && info) {
     if (forecast.condition === "wet" && forecast.precipitation !== null && forecast.precipitation < 45) {
       title = "Chance of precipitation";

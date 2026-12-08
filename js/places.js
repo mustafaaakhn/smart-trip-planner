@@ -14,9 +14,13 @@ function resetPlaces() {
   placeDiscovery = null;
 }
 
-function feedFor(interests, query = "") {
-  const key = JSON.stringify([[...interests].sort(), query]);
-  if (!placeFeeds.has(key)) placeFeeds.set(key, { interests, query, places: [], nextOffset: 0, error: "" });
+// Each destination keeps its own cached pages, filters and search results.
+function feedFor(destinationIndex, interests, query = "") {
+  const key = JSON.stringify([destinationIndex, [...interests].sort(), query]);
+  if (!placeFeeds.has(key)) {
+    const { city } = tripDestinations()[destinationIndex];
+    placeFeeds.set(key, { destinationIndex, city, interests, query, places: [], nextOffset: 0, error: "" });
+  }
   return placeFeeds.get(key);
 }
 
@@ -29,24 +33,27 @@ function searchFeed(view = placeSearchState()) {
   let interests = [];
   if (view.filter === "preferred") interests = trip.interests;
   else if (view.filter !== "all") interests = [view.filter];
-  return feedFor(interests, view.query);
+  return feedFor(activeDestinationIndex(), interests, view.query);
 }
 
 function mixCategories(page) {
-  const groups = new Map();
+  const byCategory = new Map();
   for (const place of page) {
     const category = place.matches[0];
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(place);
+    if (!byCategory.has(category)) byCategory.set(category, []);
+    byCategory.get(category).push(place);
   }
-  const rows = [...groups.values()];
   const result = [];
+  // Take one place from each category per round, keeping their order within each category.
   for (let index = 0; result.length < page.length; index += 1) {
-    for (const row of rows) if (row[index]) result.push(row[index]);
+    for (const places of byCategory.values()) {
+      if (places[index]) result.push(places[index]);
+    }
   }
   return result;
 }
 
+// Fetch one page and skip places that already appeared in this feed.
 function loadPlaces(feed) {
   if (feed.request) return feed.pending;
   if (feed.nextOffset === null) return Promise.resolve(false);
@@ -56,17 +63,20 @@ function loadPlaces(feed) {
   feed.error = "";
   feed.pending = (async () => {
     try {
-      const page = await searchPlaces(trip.city, feed.interests, feed.nextOffset, request.signal, feed.query);
+      const page = await searchPlaces(feed.city, feed.interests, feed.nextOffset, request.signal, feed.query);
       if (request.signal.aborted) return false;
       const identity = place => place.wikidata || place.id;
       const seen = new Set(feed.places.map(identity));
-      const newPlaces = page.places.filter(place => {
+      const newPlaces = [];
+      for (const result of page.places) {
+        const place = scopeTripPlace(result, feed.destinationIndex);
         const id = identity(place);
-        if (seen.has(id)) return false;
+        if (seen.has(id)) continue;
         seen.add(id);
-        return true;
-      });
+        newPlaces.push(place);
+      }
       if (newPlaces.length) {
+        // Keep the catalog's ranking and mix categories only in name search results.
         feed.places.push(...(feed.query ? mixCategories(newPlaces) : newPlaces));
         refreshSavedPlaceDetails(newPlaces);
       }
@@ -86,6 +96,7 @@ function loadPlaces(feed) {
 }
 
 function refreshSavedPlaceDetails(places) {
+  // Fresh results fill in missing coordinates and photo IDs on older saved places.
   const locations = new Map(places.map(place => [place.id, place]));
   function withProviderDetails(place) {
     const location = locations.get(place.id);
@@ -120,6 +131,19 @@ function showPlaceMessage(title, description = "") {
   detail.hidden = !description;
 }
 
+// Show the city control only when there is a choice to make.
+function renderDestinationSelector() {
+  const destinations = tripDestinations();
+  byId("explore-destination-field").hidden = destinations.length < 2;
+  const options = destinations.map((destination, index) => {
+    const option = element("option", "", destinationLabel(destination, destinations));
+    option.value = index;
+    return option;
+  });
+  byId("explore-destination").replaceChildren(...options);
+}
+
+// Keep the cards and paging controls in sync with the current city and search.
 function renderPlaces() {
   const list = byId("recommendation-list");
   const oldScroll = list.scrollLeft;
@@ -128,6 +152,7 @@ function renderPlaces() {
   const view = placeSearchState();
   const feed = searchFeed(view);
   const visible = visiblePlaces(view, feed);
+  byId("explore-destination").value = activeDestinationIndex();
   byId("preferred-filter").hidden = !trip.interests.length;
   for (const option of placeFilter.querySelectorAll("input")) option.checked = option.value === view.filter;
   byId("recommendation-heading").textContent = view.query ? "Search results" : "Recommended places";
@@ -168,7 +193,9 @@ function hasCoordinates(place) {
     && Number.isFinite(place.lon) && Math.abs(place.lon) <= 180;
 }
 
+// Match provider IDs or nearby names within the same visit.
 function samePlace(first, second) {
+  if ((first.destinationIndex ?? 0) !== (second.destinationIndex ?? 0)) return false;
   if (first.id === second.id) return true;
   if (first.wikidata && second.wikidata) return first.wikidata === second.wikidata;
   return hasCoordinates(first) && hasCoordinates(second)
@@ -189,7 +216,8 @@ function googlePlaceUrl(id, query) {
 
 function placeLinks(place) {
   const section = element("div", "place-links");
-  const query = hasCoordinates(place) ? `${place.lat},${place.lon}` : [place.name, place.address || trip.city.name].join(", ");
+  const { city } = tripDestinations()[place.destinationIndex ?? 0];
+  const query = hasCoordinates(place) ? `${place.lat},${place.lon}` : [place.name, place.address || city.name].join(", ");
   const mapUrl = googlePlaceUrl(place.googlePlaceId, query);
   const mapLink = externalLink("Google Maps", mapUrl);
   mapLink.append(icon("pin"));
@@ -228,11 +256,13 @@ function placePhotoRequest(place) {
   if (place.wikidata) params.item = place.wikidata;
   if (hasCoordinates(place) && place.name.length <= 120) {
     Object.assign(params, { name: place.name, lat: place.lat, lon: place.lon });
-    if (trip.city?.name?.length <= 120) params.city = trip.city.name;
+    const { city } = tripDestinations()[place.destinationIndex ?? 0];
+    if (city.name.length <= 120) params.city = city.name;
   }
   if (!Object.keys(params).length) return null;
 
   const key = JSON.stringify(params);
+  // Cards, the shortlist and the map can all share the same photo request.
   if (!photoRequests.has(key)) {
     if (photoRequests.size >= 100) photoRequests.delete(photoRequests.keys().next().value);
     const entry = { params, photo: null };
@@ -300,7 +330,6 @@ function placePhoto(place, { fallback = true, creditButton = true } = {}) {
       credit?.remove();
       figure.hidden = !fallback;
       if (photo.provider !== "wikimedia" || !entry.params.name || !entry.params.city) {
-        entry.available = false;
         entry.pending = Promise.resolve(null);
         return;
       }
@@ -371,6 +400,12 @@ function schedulePlaceSearch() {
 
 function bindPlaceExplorer() {
   byId("retry-places").addEventListener("click", () => loadPlaces(searchFeed()));
+  byId("explore-destination").addEventListener("change", event => {
+    const destination = tripDestinations()[Number(event.target.value)];
+    if (!destination) return;
+    mapTool = "places";
+    updateDay(destination.arrival, { keepWorkspace: true });
+  });
 
   placeSearch.addEventListener("input", event => {
     if (!event.isComposing) schedulePlaceSearch();
@@ -388,11 +423,13 @@ function bindPlaceExplorer() {
     const view = placeSearchState();
     const filter = view.filter;
     const query = view.query;
+    const destinationIndex = activeDestinationIndex();
     const feed = searchFeed(view);
     const page = view.page + 1;
     const previousCount = feed.places.length;
     if (page * placesPerPage >= previousCount && !(await loadPlaces(feed))) return;
-    if (placeSearchState() !== view || view.filter !== filter || view.query !== query || view.page !== page - 1) return;
+    if (activeDestinationIndex() !== destinationIndex || placeSearchState() !== view
+      || view.filter !== filter || view.query !== query || view.page !== page - 1) return;
     if (page * placesPerPage < feed.places.length) view.page = page;
     renderDiscovery();
   });

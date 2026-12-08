@@ -5,16 +5,23 @@ let hoveredMapPlace = null;
 let mapPlaceDetails = null;
 let mapPoiRequest = null;
 
+// Draw only the selected destination, even when viewing all its days.
 function renderMap(keepCamera = false) {
   if (!trip || resultsView.hidden) return;
-  const planned = mapTool === "itinerary" && itinerary.ready;
-  byId("map-back-to-itinerary").hidden = !planned;
-  byId("map-scope-field").hidden = !planned;
+  const destinationIndex = activeDestinationIndex();
+  const destinations = tripDestinations();
+  const destination = destinations[destinationIndex];
+  if (!destination) return;
+  const showItinerary = mapTool === "itinerary" && itinerary.ready;
+  byId("map-back-to-itinerary").hidden = !showItinerary;
+  byId("map-scope-field").hidden = !showItinerary;
   const allDays = byId("map-scope").value === "trip";
-  const daily = planned && !allDays;
-  const stops = planned ? itinerary.stops.filter(stop => allDays || stop.day === activeDay) : [];
-  const places = planned ? stops.map(stop => stop.place)
-    : [...visiblePlaces(), ...tripExtras.places];
+  const showDayRoute = showItinerary && !allDays;
+  const stops = showItinerary ? itinerary.stops.filter(stop =>
+    (stop.destinationIndex ?? 0) === destinationIndex && (allDays || stop.day === activeDay)) : [];
+  const picked = tripExtras.places.filter(place => (place.destinationIndex ?? 0) === destinationIndex);
+  const places = showItinerary ? stops.map(stop => stop.place)
+    : [...visiblePlaces(), ...picked];
   const uniquePlaces = new Map();
   for (const place of places) {
     const savedPlace = pickedPlace(place) ?? place;
@@ -23,23 +30,30 @@ function renderMap(keepCamera = false) {
   const points = new Map();
   let number = 0;
   for (const place of uniquePlaces.values()) {
+    // Keep stop numbers in order even if some stops cannot appear on the map.
     number += 1;
     if (!hasCoordinates(place)) continue;
-    const label = planned && allDays ? "" : String(number);
+    const label = showItinerary && allDays ? "" : String(number);
     points.set(place.id, { place, label });
   }
   if (!points.has(selectedMapPlace)) selectedMapPlace = null;
   if (mapPlaceDetails && !points.has(mapPlaceDetails.id) && !mapPlaceDetails.googlePlaceId) mapPlaceDetails = null;
-  const route = daily ? [...points.values()].map(item => item.place) : [];
+  // The line joins stops in order. The directions link opens a walking route in Google Maps.
+  const route = showDayRoute ? [...points.values()].map(item => item.place) : [];
   const summary = points.size ? countLabel(points.size, "place") : "No places on this map yet";
-  const scope = daily ? `Day ${dayNumber(activeDay)}` : (planned ? "All days" : "");
-  byId("map-summary").textContent = [scope, route.length > 1 ? "Stop order" : summary].filter(Boolean).join(" · ");
-  setWalkingDirections(byId("map-directions"), daily && route.length === stops.length ? route : []);
-  tripMap.show(trip.city, [...points.values()], new Set(tripExtras.places.map(place => place.id)), route, keepCamera);
+  let scope = "";
+  if (showDayRoute) scope = `Day ${dayNumber(activeDay)}`;
+  else if (showItinerary) scope = "All days";
+  const city = destinations.length > 1 ? destination.city.name : "";
+  byId("map-summary").textContent = [scope, city, route.length > 1 ? "Stop order" : summary].filter(Boolean).join(" · ");
+  const hasEveryStop = route.length === stops.length;
+  setWalkingDirections(byId("map-directions"), showDayRoute && hasEveryStop ? route : []);
+  tripMap.show(destination.city, [...points.values()], new Set(picked.map(place => place.id)), route, keepCamera);
   renderMapPlace();
   updateMapHighlight();
 }
 
+// Send the current day's stop order to Google Maps for walking directions.
 function walkingDirections(places) {
   // Mobile browser Maps URLs support up to three intermediate stops.
   if (places.length < 2 || places.length > 5 || !places.every(hasCoordinates)) return null;
@@ -80,6 +94,7 @@ function resetMapSelection() {
   byId("map-place-details").hidden = true;
 }
 
+// Link a place row to its pin and switch destinations when opening it from the shortlist.
 function linkPlaceToMap(row, place) {
   if (!hasCoordinates(place)) return element("strong", "place-name", place.name);
   const mappedPlace = pickedPlace(place) ?? place;
@@ -87,9 +102,16 @@ function linkPlaceToMap(row, place) {
   const control = button(place.name, () => {
     if (shortlistDialog.contains(row)) {
       shortlistDialog.close();
-      mapTool = row.closest("#plan-days") || (mapTool === "itinerary" && itinerary.stops.some(stop => stop.place.id === place.id))
-        ? "itinerary" : "places";
-      renderMap();
+      const isItineraryRow = row.closest("#plan-days");
+      const showItinerary = isItineraryRow
+        || (mapTool === "itinerary" && itinerary.stops.some(stop => stop.place.id === place.id));
+      mapTool = showItinerary ? "itinerary" : "places";
+      const placeDestination = place.destinationIndex ?? 0;
+      if (placeDestination !== activeDestinationIndex()) {
+        updateDay(tripDestinations()[placeDestination].arrival, { keepWorkspace: true });
+      } else {
+        renderMap();
+      }
       selectMapPlace(place, false);
     } else {
       openMapPlace(place);
@@ -150,22 +172,41 @@ function closeMapPlace() {
   if (wasSelected && mapTool === "itinerary" && byId("map-scope").value === "day") tripMap.fitView();
 }
 
+// Look up a Google Maps pin and match it to an existing place when possible.
 async function selectGoogleMapPlace(id) {
-  const request = { id };
+  const request = { id, destinationIndex: activeDestinationIndex() };
   mapPoiRequest = request;
   mapPlaceDetails = null;
   renderMapPlace();
   try {
-    const place = await tripMap.lookupGooglePlace(id);
-    if (mapPoiRequest !== request) return;
+    const result = await tripMap.lookupGooglePlace(id);
+    // The user may have changed cities or picked a different pin while loading.
+    if (mapPoiRequest !== request || request.destinationIndex !== activeDestinationIndex()) return;
+    const place = scopeTripPlace(result, request.destinationIndex);
     const localPlace = pickedPlace(place) ?? visiblePlaces().find(item => samePlace(item, place));
     openMapPlace(localPlace ?? place);
     byId("map-place-name").focus({ preventScroll: true });
   } catch {
-    if (mapPoiRequest !== request) return;
+    if (mapPoiRequest !== request || request.destinationIndex !== activeDestinationIndex()) return;
     request.failed = true;
     renderMapPlace();
   }
+}
+
+function distanceFromCity(place, city) {
+  const longitude = Math.abs(place.lon - city.lon);
+  const east = Math.min(longitude, 360 - longitude) * Math.cos(city.lat * Math.PI / 180);
+  return Math.hypot(place.lat - city.lat, east) * 111.2;
+}
+
+// Keep native pins within the active destination's 12 km recommendation area.
+function canAddMapPlace(place) {
+  const destinations = tripDestinations();
+  if (!place.googlePlaceId || destinations.length < 2) return true;
+  const index = activeDestinationIndex();
+  const distance = distanceFromCity(place, destinations[index].city);
+  if (!Number.isFinite(distance) || distance > 12) return false;
+  return !destinations.some(({ city }, otherIndex) => otherIndex !== index && distanceFromCity(place, city) < distance);
 }
 
 function renderMapPlace() {
@@ -206,8 +247,9 @@ function renderMapPlace() {
     byId("map-place-links").replaceChildren(placeLinks(place));
   }
   byId("map-place-price").textContent = priceLabel(place);
+  const canAdd = canAddMapPlace(place);
   const add = byId("add-map-place");
-  add.hidden = picked;
+  add.hidden = picked || !canAdd;
   const locate = byId("locate-map-place");
   locate.hidden = Boolean(place.googlePlaceId && !picked);
   const dialogView = picked ? (mapTool === "itinerary" && stop ? "itinerary" : "shortlist") : "";
@@ -220,10 +262,15 @@ function renderMapPlace() {
     locate.removeAttribute("aria-haspopup");
     locate.removeAttribute("aria-controls");
   }
-  const pickedLabel = stop ? `Scheduled for Day ${dayNumber(stop.day)}` : "Added to places to visit";
   const pickedStatus = byId("map-place-picked");
-  if (pickedStatus.textContent !== pickedLabel || pickedStatus.hidden === picked) {
-    status(pickedStatus, picked ? pickedLabel : "");
+  let message = "";
+  if (picked) {
+    message = stop ? `Scheduled for Day ${dayNumber(stop.day)}` : "Added to places to visit";
+  } else if (!canAdd) {
+    message = "This pin is outside the selected destination.";
+  }
+  if (pickedStatus.textContent !== message || pickedStatus.hidden !== !message) {
+    status(pickedStatus, message);
   }
 
   const nextLink = byId("map-next-stop");
@@ -267,7 +314,7 @@ function bindMapControls() {
   });
   byId("add-map-place").append(icon("plus"), "Add to places to visit");
   byId("add-map-place").addEventListener("click", () => {
-    if (!mapPlaceDetails || pickedPlace(mapPlaceDetails)) return;
+    if (!mapPlaceDetails || pickedPlace(mapPlaceDetails) || !canAddMapPlace(mapPlaceDetails)) return;
     togglePickedPlace(mapPlaceDetails);
     byId("map-place-picked").focus({ preventScroll: true });
   });

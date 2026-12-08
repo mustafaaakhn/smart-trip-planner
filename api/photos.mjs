@@ -4,6 +4,7 @@ const wikimediaAgent = "SmartTripPlanner/1.0 (local student travel planner)";
 const photoHosts = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 const flickrLicenses = { by: "CC BY", "by-sa": "CC BY-SA", cc0: "CC0", pdm: "Public Domain Mark" };
 
+// Commons can supply a file title with or without the namespace prefix.
 export function photoFileName(value) {
   const file = typeof value === "string" ? value.trim().replace(/^File:/i, "") : "";
   if (!file || file.length > 255 || /[\x00-\x1f\x7f|<>]/.test(file)) return "";
@@ -26,6 +27,7 @@ async function query(url, params, signal, fetchUpstream) {
   return response.json();
 }
 
+// Commons credits may contain markup, but the UI displays plain attribution.
 function textOnly(value) {
   return typeof value === "string" ? value.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 180) : "";
 }
@@ -46,6 +48,7 @@ async function commonsPhoto(file, signal, fetchUpstream) {
   const license = textOnly(metadata?.LicenseShortName?.value);
   const author = textOnly(metadata?.Attribution?.value || metadata?.Artist?.value);
   const freelyLicensed = /^CC BY(?:-SA)? \d/i.test(license);
+  // Only show photos with a supported license and any credit that license needs.
   if (!freelyLicensed && !/^(?:CC0|Public domain)/i.test(license)) return null;
   if (freelyLicensed && !author) return null;
   const image = fromHost(info?.thumburl || info?.url, photoHosts);
@@ -78,6 +81,7 @@ async function wikipediaImage(name, lat, lon, signal, fetchUpstream) {
   return Math.hypot(north, east) <= 350 ? photoFileName(page.pageimage) : "";
 }
 
+// Start with the known file or Wikidata item before trying a Wikipedia title.
 async function findWikimediaPhoto({ item, file, name, lat, lon }, signal, fetchUpstream) {
   const attempted = new Set();
   function checkFile(candidate) {
@@ -109,12 +113,14 @@ function flickrPhoto(result) {
   if (!author && (result.license === "by" || result.license === "by-sa")) return null;
   const source = fromHost(result.foreign_landing_url, ["www.flickr.com", "flickr.com"]);
   const image = typeof result.url === "string" ? result.url : "";
+  // Check that the image and the source page refer to the same Flickr photo.
   const photoId = /^https:\/\/(?:www\.)?flickr\.com\/photos\/[^/]+\/(\d+)\/?$/.exec(source)?.[1];
   const imageId = /^https:\/\/(?:live|farm\d+|c\d+)\.staticflickr\.com\/\d+\/(\d+)_[a-f\d]+(?:_[a-z0-9]+)?\.(?:jpe?g|png|webp)$/i.exec(image)?.[1];
   if (!photoId || photoId !== imageId) return null;
   return { image, source, author, license: `${flickrLicenses[result.license]} ${result.license_version}`, provider: "flickr" };
 }
 
+// Require the result to match both the place name and the city.
 async function findFlickrPhoto(name, city, signal, fetchUpstream) {
   const placeName = normalizeName(name);
   const cityName = normalizeName(city);

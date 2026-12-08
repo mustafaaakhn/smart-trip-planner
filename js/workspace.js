@@ -58,12 +58,14 @@ function setSectionExpanded(toggle, expanded) {
   byId(toggle.getAttribute("aria-controls")).hidden = !expanded;
 }
 
+// Update the navigation highlight as the user scrolls past sections.
 function syncWorkspaceOnScroll() {
   if (resultsView.hidden || shortlistDialog.open || workspaceScrollFrame) return;
   workspaceScrollFrame = requestAnimationFrame(() => {
     workspaceScrollFrame = null;
     if (resultsView.hidden || shortlistDialog.open) return;
     const scrollTarget = workspaceScrollContainer();
+    // Let navigation finish scrolling before picking a section from its position.
     const destination = lastWorkspaceJump
       && Math.min(lastWorkspaceJump.top, scrollTarget.scrollHeight - scrollTarget.clientHeight);
     if (lastWorkspaceJump && Math.abs(scrollTarget.scrollTop - destination) <= 1) {
@@ -89,15 +91,18 @@ function focusWorkspaceItem(item, reveal = item) {
   item.focus({ preventScroll: true });
 }
 
+// Refresh the itinerary and map together so both follow the selected day.
 function renderDay({ keepMapCamera = false } = {}) {
   if (!trip || draggedStop || resultsView.hidden) return;
   hoveredMapPlace = null;
   renderShortlist();
   renderPlaces();
-  byId("day-label").textContent = `Day ${dayNumber(activeDay)} of ${dayNumber(trip.departure)}`;
+  const destination = trip.destinations?.[activeDestinationIndex()];
+  byId("day-label").textContent = destination ? `Day ${dayNumber(activeDay)} · ${destination.city.name}`
+    : `Day ${dayNumber(activeDay)} of ${dayNumber(trip.departure)}`;
   byId("active-day-value").textContent = shortDateFormat.format(dayStamp(activeDay));
-  byId("prev-day").disabled = activeDay === trip.arrival;
-  byId("next-day").disabled = activeDay === trip.departure;
+  byId("prev-day").disabled = !adjacentTripDay(activeDay, -1);
+  byId("next-day").disabled = !adjacentTripDay(activeDay, 1);
   renderWeather();
   renderPlan();
   renderMap(keepMapCamera);

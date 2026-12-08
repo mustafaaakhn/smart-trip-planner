@@ -7,13 +7,14 @@ const calendarMonth = document.getElementById("calendar-month");
 const calendarDays = document.getElementById("calendar-days");
 const previousMonth = document.getElementById("calendar-prev");
 const nextMonth = document.getElementById("calendar-next");
+const calendarClose = document.getElementById("calendar-close");
 const calendarMonthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const calendarDateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" });
 const firstCalendarDate = "0001-01-01";
 const lastCalendarDate = "9999-12-31";
 let calendarOptions;
 let calendarFocus;
-let pendingDeparture;
+let pendingArrival;
 
 function dateKey(date) {
   return date.toISOString().split("T")[0];
@@ -42,6 +43,7 @@ function shiftedDate(value, count) {
 function shiftedMonth(value, count) {
   const date = fromKey(value);
   const day = date.getUTCDate();
+  // Move from the first of the month so dates like January 31 do not skip February.
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + count);
   if (date.getUTCFullYear() < 1) return firstCalendarDate;
@@ -53,17 +55,24 @@ function shiftedMonth(value, count) {
 }
 
 function minimumDay(today = todayDate()) {
-  const first = pendingDeparture || calendarOptions.min;
+  const first = pendingArrival || calendarOptions.min;
   return calendarOptions.fromToday && today > first ? today : first;
 }
 
+// Some trips have days between cities that can be viewed but cannot be selected.
+function selectableDay(day, min = minimumDay()) {
+  return day >= min && day <= calendarOptions.max
+    && (!calendarOptions.isSelectable || calendarOptions.isSelectable(day));
+}
+
 function focusDay() {
-  calendarDays.querySelector('button[tabindex="0"]')?.focus();
+  const fallback = !nextMonth.disabled ? nextMonth : !previousMonth.disabled ? previousMonth : calendarClose;
+  (calendarDays.querySelector('button[tabindex="0"]') || fallback).focus();
 }
 
 function renderCalendar() {
   const today = todayDate();
-  if (pendingDeparture && pendingDeparture < today) pendingDeparture = "";
+  if (pendingArrival && pendingArrival < today) pendingArrival = "";
   const min = minimumDay(today);
   if (calendarFocus < min) calendarFocus = min;
   else if (calendarFocus > calendarOptions.max) calendarFocus = calendarOptions.max;
@@ -71,11 +80,11 @@ function renderCalendar() {
   const first = fromKey(`${month}-01`);
   const last = new Date(first);
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
-  const heading = pendingDeparture ? "Select a return date" : calendarOptions.title;
+  const heading = pendingArrival ? "Select a departure date" : calendarOptions.title;
   if (calendarTitle.textContent !== heading) calendarTitle.textContent = heading;
   let guidance = "";
-  if (pendingDeparture) guidance = `Departing ${shortDateFormat.format(fromKey(pendingDeparture))}`;
-  else if (calendarOptions.onSelectRange && !calendarOptions.end) guidance = "Choose departure, then return.";
+  if (pendingArrival) guidance = `Arriving ${shortDateFormat.format(fromKey(pendingArrival))}`;
+  else if (calendarOptions.onSelectRange && !calendarOptions.end) guidance = "Choose arrival, then departure.";
   if (calendarHint.textContent !== guidance) calendarHint.textContent = guidance;
   calendarHint.hidden = !guidance;
   calendarMonth.textContent = calendarMonthFormat.format(first);
@@ -86,6 +95,8 @@ function renderCalendar() {
   const offset = (first.getUTCDay() + 6) % 7;
   for (let index = 0; index < offset; index += 1) cells.append(document.createElement("span"));
 
+  let beforeFocus;
+  let afterFocus;
   for (let number = 1; number <= last.getUTCDate(); number += 1) {
     const day = `${month}-${String(number).padStart(2, "0")}`;
     const dayButton = document.createElement("button");
@@ -93,15 +104,25 @@ function renderCalendar() {
     dayButton.className = "calendar-day";
     dayButton.textContent = number;
     dayButton.dataset.date = day;
-    dayButton.disabled = day < min || day > calendarOptions.max;
-    dayButton.tabIndex = day === calendarFocus ? 0 : -1;
+    dayButton.disabled = !selectableDay(day, min);
+    dayButton.tabIndex = -1;
     dayButton.setAttribute("aria-label", calendarDateFormat.format(fromKey(day)));
-    dayButton.setAttribute("aria-pressed", String(day === (pendingDeparture || calendarOptions.selected)));
+    dayButton.setAttribute("aria-pressed", String(day === (pendingArrival || calendarOptions.selected)));
     if (day === today) dayButton.setAttribute("aria-current", "date");
-    if (!dayButton.disabled && !pendingDeparture && calendarOptions.start && calendarOptions.end && day >= calendarOptions.start && day <= calendarOptions.end) {
-      dayButton.classList.add("calendar-range");
+    if (!dayButton.disabled) {
+      if (day < calendarFocus) beforeFocus = dayButton;
+      else afterFocus ||= dayButton;
+      if (!pendingArrival && calendarOptions.start && calendarOptions.end && day >= calendarOptions.start && day <= calendarOptions.end) {
+        dayButton.classList.add("calendar-range");
+      }
     }
     cells.append(dayButton);
+  }
+  // Keep the month in view even if every day is unavailable.
+  const focused = afterFocus || beforeFocus;
+  if (focused) {
+    focused.tabIndex = 0;
+    calendarFocus = focused.dataset.date;
   }
   calendarDays.replaceChildren(cells);
 }
@@ -115,7 +136,7 @@ function moveMonth(count) {
 
 function openCalendar(options) {
   calendarOptions = { ...options, min: options.min || firstCalendarDate, max: options.max || lastCalendarDate };
-  pendingDeparture = "";
+  pendingArrival = "";
   calendarFocus = options.selected || options.initial || todayDate();
   renderCalendar();
   calendarDialog.showModal();
@@ -124,7 +145,7 @@ function openCalendar(options) {
 
 previousMonth.addEventListener("click", () => moveMonth(-1));
 nextMonth.addEventListener("click", () => moveMonth(1));
-document.getElementById("calendar-close").addEventListener("click", () => calendarDialog.close());
+calendarClose.addEventListener("click", () => calendarDialog.close());
 calendarDialog.addEventListener("click", event => {
   if (event.target !== calendarDialog) return;
   const bounds = calendarDialog.getBoundingClientRect();
@@ -137,14 +158,14 @@ calendarDays.addEventListener("click", event => {
   if (!day || day.disabled) return;
   const date = day.dataset.date;
   const today = todayDate();
-  if (pendingDeparture && pendingDeparture < today) pendingDeparture = "";
-  if (date < minimumDay(today)) {
+  if (pendingArrival && pendingArrival < today) pendingArrival = "";
+  if (!selectableDay(date, minimumDay(today))) {
     renderCalendar();
     focusDay();
     return;
   }
-  if (calendarOptions.onSelectRange && !pendingDeparture && (!calendarOptions.end || date > calendarOptions.end)) {
-    pendingDeparture = date;
+  if (calendarOptions.onSelectRange && !pendingArrival && (!calendarOptions.end || date > calendarOptions.end)) {
+    pendingArrival = date;
     calendarFocus = date;
     renderCalendar();
     focusDay();
@@ -152,20 +173,31 @@ calendarDays.addEventListener("click", event => {
   }
   calendarDialog.close();
   if (calendarOptions.onSelectRange) {
-    calendarOptions.onSelectRange(pendingDeparture || date, pendingDeparture ? date : calendarOptions.end);
+    calendarOptions.onSelectRange(pendingArrival || date, pendingArrival ? date : calendarOptions.end);
   } else {
     calendarOptions.onSelect(date);
   }
 });
 
 const arrowOffsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+
+// Arrow keys skip gaps so focus never lands on a disabled date.
+function shiftCalendarFocus(day, offset) {
+  const direction = Math.sign(offset);
+  const edge = direction < 0 ? minimumDay() : calendarOptions.max;
+  let target = shiftedDate(day, offset);
+  if (direction < 0 ? target < edge : target > edge) target = edge;
+  while (target !== edge && !selectableDay(target)) target = shiftedDate(target, direction);
+  return selectableDay(target) ? target : day;
+}
+
 calendarDays.addEventListener("keydown", event => {
   const day = event.target.closest("button[data-date]")?.dataset.date;
   if (!day) return;
 
   let target;
   if (Object.hasOwn(arrowOffsets, event.key)) {
-    target = shiftedDate(day, arrowOffsets[event.key]);
+    target = shiftCalendarFocus(day, arrowOffsets[event.key]);
   } else if (event.key === "Home" || event.key === "End") {
     const weekday = (fromKey(day).getUTCDay() + 6) % 7;
     target = shiftedDate(day, event.key === "Home" ? -weekday : 6 - weekday);

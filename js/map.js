@@ -5,6 +5,7 @@
   const markerName = place => `Show details for ${place.name}`;
   const point = ({ lat, lon }) => ({ lat, lng: lon });
 
+  // Use Leaflet with OpenStreetMap when Google Maps is unavailable.
   function createLeafletMap(canvas, events, showTileError) {
     if (!globalThis.L) throw new Error("Leaflet unavailable");
     const map = L.map(canvas, { scrollWheelZoom: true, fadeAnimation: false });
@@ -72,6 +73,7 @@
     };
   }
 
+  // Load the Google Maps libraries together and fall back after errors or a timeout.
   function loadGoogleMaps(config, onAuthFailure) {
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -113,6 +115,7 @@
     });
   }
 
+  // Give Google Maps the same drawing and click controls as the Leaflet map.
   function createGoogleMap(canvas, { Map: GoogleMap, Polyline, AdvancedMarkerElement, LatLngBounds }, mapId, city, events) {
     const map = new GoogleMap(canvas, {
       center: point(city), zoom: 12, mapId, clickableIcons: true, streetViewControl: false,
@@ -236,6 +239,7 @@
     }
 
     async function start() {
+      // The server provides Google Maps settings when a browser key is configured.
       let google;
       try {
         const response = await fetch("/api/map-config", { signal: AbortSignal.timeout(4000) });
@@ -268,6 +272,7 @@
     function draw() {
       if (!map || !model || !container.clientWidth) return;
       const { city, points, picked, route, key, keepCamera } = model;
+      // Redraw only when the city, markers or route change.
       if (key !== displayed) {
         markers = map.redraw(city, points, route, !keepCamera || !displayed);
         displayed = key;
@@ -286,6 +291,7 @@
     }
 
     return {
+      // Include the city in the drawing key so switching destinations refits the map.
       show(city, points, picked, route, keepCamera = false) {
         const key = JSON.stringify([city.lat, city.lon,
           points.map(({ place, label }) => [place.id, place.lat, place.lon, label]), route.map(place => place.id)]);

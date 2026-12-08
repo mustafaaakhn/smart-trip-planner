@@ -12,10 +12,9 @@ async function callApi(path, params, signal, { timeout = 15_000, ...options } = 
   const deadline = AbortSignal.timeout(timeout);
   let response;
   try {
-    response = await fetch(url, {
-      ...options,
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-    });
+    // A new search can cancel the request before the deadline.
+    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    response = await fetch(url, { ...options, signal: requestSignal });
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error.name === "TimeoutError") {
@@ -45,12 +44,17 @@ function getWeather(city, signal) {
   return callApi("/api/weather", { lat: city.lat, lon: city.lon }, signal);
 }
 
-function generateItinerary({ city, arrival, departure, people, budget, interests }, signal) {
+// Use the original request for a single city and send each range for a longer trip.
+function generateItinerary({ city, arrival, departure, people, budget, interests, destinations }, signal) {
+  const location = ({ lat, lon }) => ({ lat, lon });
+  const dates = destinations?.length > 1
+    ? { destinations: destinations.map(entry => ({ ...entry, city: location(entry.city) })) }
+    : { city: location(city), arrival, departure };
   return callApi("/api/itinerary", null, signal, {
     timeout: 30_000,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ city: { lat: city.lat, lon: city.lon }, arrival, departure, people, budget, interests }),
+    body: JSON.stringify({ ...dates, people, budget, interests }),
   });
 }
 

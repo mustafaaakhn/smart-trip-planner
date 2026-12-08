@@ -3,12 +3,15 @@
 function amountInCents(input) {
   const amount = input.valueAsNumber;
   if (!input.validity.valid || !Number.isFinite(amount) || amount < 0) return null;
+  // Add expenses as whole cents to avoid rounding errors in totals.
   const cents = Math.round(amount * 100);
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+// Update the remaining budget and list the recorded expenses.
 function renderBudget() {
   const { expenses } = tripExtras;
+  // Older expenses can have other currencies, so keep their totals separate.
   const totals = new Map();
   for (const expense of expenses) {
     const amount = totals.get(expense.currency) || 0;
@@ -55,6 +58,7 @@ function renderBudget() {
   }
 }
 
+// Load trip-wide expenses and notes when the workspace opens.
 function showTripRecords() {
   byId("trip-budget-amount").value = trip.currency === budgetCurrency ? (trip.budget ?? "") : "";
   byId("trip-notes").value = tripExtras.notes;
