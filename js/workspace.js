@@ -64,6 +64,7 @@ function syncWorkspaceOnScroll() {
     workspaceScrollFrame = null;
     if (resultsView.hidden || shortlistDialog.open) return;
     const scrollTarget = workspaceScrollContainer();
+    // Let navigation finish scrolling before picking a section from its position.
     const destination = lastWorkspaceJump
       && Math.min(lastWorkspaceJump.top, scrollTarget.scrollHeight - scrollTarget.clientHeight);
     if (lastWorkspaceJump && Math.abs(scrollTarget.scrollTop - destination) <= 1) {

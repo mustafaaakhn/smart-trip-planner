@@ -25,6 +25,7 @@ function loadWeather() {
   weatherRequest = request;
   weatherError = false;
   renderForecastState();
+  // Only the current trip's request can update the forecast.
   request.promise = getWeather(trip.city, request.controller.signal)
     .then(days => {
       if (weatherRequest === request) weatherDays = new Map(days.map(day => [day.day, day]));

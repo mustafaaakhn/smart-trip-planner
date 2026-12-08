@@ -123,6 +123,7 @@ function showTripDialog(view) {
   const [label, symbol] = labels[view];
   const title = byId("shortlist-title");
   const browsing = view === "browse";
+  // Move the existing explorer into the dialog so it keeps its search and filters.
   if (browsing && exploreSection.parentElement === exploreHome) {
     exploreHome.style.minHeight = `${exploreHome.offsetHeight}px`;
     popupExplore.append(exploreSection);
@@ -171,6 +172,7 @@ async function planTrip() {
   placeJustAdded = false;
   showTripDialog("planning");
 
+  // The trip or shortlist may have changed while the forecast was loading.
   await weatherRequest?.promise;
   if (preparingPlan !== preparation || itinerary !== preparation.itinerary) return;
   preparingPlan = null;
@@ -184,10 +186,10 @@ async function planTrip() {
 }
 
 function arrangePlaces(selected) {
-  const counts = new Map();
+  const stopsByDay = new Map();
   const assigned = new Set();
   for (const stop of itinerary.stops) {
-    counts.set(stop.day, (counts.get(stop.day) ?? 0) + 1);
+    stopsByDay.set(stop.day, (stopsByDay.get(stop.day) ?? 0) + 1);
     assigned.add(stop.place.id);
   }
   const available = selected.filter(place => !assigned.has(place.id));
@@ -210,15 +212,17 @@ function arrangePlaces(selected) {
     for (const option of days) {
       const priority = weatherPriority(option);
       let weatherCost = 0;
-      if (place.environment && !priority) weatherCost = 1;
-      if (place.environment && priority && priority !== place.environment) weatherCost = 4;
-      const rank = (counts.get(option) ?? 0) * 3 + weatherCost;
+      if (place.environment && priority !== place.environment) {
+        weatherCost = priority ? 4 : 1;
+      }
+      // Prefer days with fewer stops and weather that suits the place.
+      const rank = (stopsByDay.get(option) ?? 0) * 3 + weatherCost;
       if (rank >= bestRank) continue;
       day = option;
       bestRank = rank;
     }
     itinerary.stops.push({ day, place });
-    counts.set(day, (counts.get(day) ?? 0) + 1);
+    stopsByDay.set(day, (stopsByDay.get(day) ?? 0) + 1);
   }
   if (!itinerary.ready) activeDay = itinerary.stops.map(stop => stop.day).sort()[0] ?? trip.arrival;
   itinerary.ready = true;
@@ -282,7 +286,9 @@ function moveStop(stop, day, target, after = false) {
     return;
   }
 
-  const moved = { ...itinerary.stops.splice(index, 1)[0], day };
+  // Removing the stop first gives us the target's updated index.
+  const [removed] = itinerary.stops.splice(index, 1);
+  const moved = { ...removed, day };
   const destination = target ? stopIndex(itinerary.stops, target) : -1;
   if (destination < 0) itinerary.stops.push(moved);
   else itinerary.stops.splice(destination + Number(after), 0, moved);

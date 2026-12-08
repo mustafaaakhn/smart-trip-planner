@@ -236,6 +236,7 @@
     }
 
     async function start() {
+      // The server provides Google Maps settings when a browser key is configured.
       let google;
       try {
         const response = await fetch("/api/map-config", { signal: AbortSignal.timeout(4000) });
@@ -268,6 +269,7 @@
     function draw() {
       if (!map || !model || !container.clientWidth) return;
       const { city, points, picked, route, key, keepCamera } = model;
+      // Redraw only when the city, markers or route change.
       if (key !== displayed) {
         markers = map.redraw(city, points, route, !keepCamera || !displayed);
         displayed = key;

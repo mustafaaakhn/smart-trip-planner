@@ -112,6 +112,7 @@ function externalLink(label, url) {
 }
 
 function dayStamp(day) {
+  // UTC keeps date-only calculations consistent across daylight saving changes.
   return Date.parse(`${day}T00:00:00Z`);
 }
 
@@ -229,6 +230,7 @@ function resetTripTools(details) {
 
 function permitTripChange() {
   if (!tripNeedsSave || persistTrip()) return Promise.resolve(true);
+  // If saving still fails, let the user decide whether to discard the changes.
   changeDialog.returnValue = "cancel";
   return new Promise(resolve => {
     changeDialog.addEventListener("close", () => resolve(changeDialog.returnValue === "discard"), { once: true });

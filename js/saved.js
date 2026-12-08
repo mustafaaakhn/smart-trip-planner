@@ -7,6 +7,7 @@ function readSavedTrips() {
 }
 
 function placeForStorage(place) {
+  // Save just the ID for Google Maps places and load their details again when opened.
   return place.googlePlaceId ? { id: place.id, googlePlaceId: place.googlePlaceId } : place;
 }
 
@@ -36,7 +37,12 @@ function persistTrip() {
     const saved = readSavedTrips();
     const id = itinerary.savedId ?? (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
     const selections = itinerary.stops.map(stop => ({ ...stop, place: placeForStorage(stop.place) }));
-    const details = { ...tripExtras, places: tripExtras.places.map(placeForStorage), placeNotes: Object.fromEntries(tripExtras.placeNotes) };
+    const details = {
+      ...tripExtras,
+      places: tripExtras.places.map(placeForStorage),
+      // JSON can store the notes as an object, so turn the Map into one first.
+      placeNotes: Object.fromEntries(tripExtras.placeNotes),
+    };
     const entry = { id, trip, selections, itineraryReady: itinerary.ready, details, savedAt: Date.now() };
     localStorage.setItem(storageKey, JSON.stringify([entry, ...saved.filter(item => item.id !== id)]));
     itinerary.savedId = id;
@@ -78,8 +84,10 @@ async function openTrip(entry) {
     ...createItinerary(), stops: saved.selections.map(stop => ({ ...stop, place: restorePlace(stop.place) })),
     ready: saved.itineraryReady ?? Boolean(saved.selections.length), savedId: saved.id,
   };
-  const places = new Map([...(saved.details?.places ?? []).map(restorePlace), ...itinerary.stops.map(stop => stop.place)]
-    .map(place => [place.id, place]));
+  // Older saves can have places in the itinerary without a separate shortlist entry.
+  const savedPlaces = (saved.details?.places ?? []).map(restorePlace);
+  const plannedPlaces = itinerary.stops.map(stop => stop.place);
+  const places = new Map([...savedPlaces, ...plannedPlaces].map(place => [place.id, place]));
   resetTripTools({ ...saved.details, places: [...places.values()] });
   setTripTool("places");
   fillForm(trip);

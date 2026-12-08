@@ -42,6 +42,7 @@ function shiftedDate(value, count) {
 function shiftedMonth(value, count) {
   const date = fromKey(value);
   const day = date.getUTCDate();
+  // Move from the first of the month so dates like January 31 do not skip February.
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + count);
   if (date.getUTCFullYear() < 1) return firstCalendarDate;

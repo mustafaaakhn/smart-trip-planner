@@ -33,16 +33,18 @@ function searchFeed(view = placeSearchState()) {
 }
 
 function mixCategories(page) {
-  const groups = new Map();
+  const byCategory = new Map();
   for (const place of page) {
     const category = place.matches[0];
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(place);
+    if (!byCategory.has(category)) byCategory.set(category, []);
+    byCategory.get(category).push(place);
   }
-  const rows = [...groups.values()];
   const result = [];
+  // Take one place from each category per round, keeping their order within each category.
   for (let index = 0; result.length < page.length; index += 1) {
-    for (const row of rows) if (row[index]) result.push(row[index]);
+    for (const places of byCategory.values()) {
+      if (places[index]) result.push(places[index]);
+    }
   }
   return result;
 }
@@ -67,6 +69,7 @@ function loadPlaces(feed) {
         return true;
       });
       if (newPlaces.length) {
+        // Keep the catalog's ranking and mix categories only in name search results.
         feed.places.push(...(feed.query ? mixCategories(newPlaces) : newPlaces));
         refreshSavedPlaceDetails(newPlaces);
       }
@@ -86,6 +89,7 @@ function loadPlaces(feed) {
 }
 
 function refreshSavedPlaceDetails(places) {
+  // Fresh results fill in missing coordinates and photo IDs on older saved places.
   const locations = new Map(places.map(place => [place.id, place]));
   function withProviderDetails(place) {
     const location = locations.get(place.id);
@@ -233,6 +237,7 @@ function placePhotoRequest(place) {
   if (!Object.keys(params).length) return null;
 
   const key = JSON.stringify(params);
+  // Cards, the shortlist and the map can all share the same photo request.
   if (!photoRequests.has(key)) {
     if (photoRequests.size >= 100) photoRequests.delete(photoRequests.keys().next().value);
     const entry = { params, photo: null };
@@ -300,7 +305,6 @@ function placePhoto(place, { fallback = true, creditButton = true } = {}) {
       credit?.remove();
       figure.hidden = !fallback;
       if (photo.provider !== "wikimedia" || !entry.params.name || !entry.params.city) {
-        entry.available = false;
         entry.pending = Promise.resolve(null);
         return;
       }

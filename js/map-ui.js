@@ -7,13 +7,13 @@ let mapPoiRequest = null;
 
 function renderMap(keepCamera = false) {
   if (!trip || resultsView.hidden) return;
-  const planned = mapTool === "itinerary" && itinerary.ready;
-  byId("map-back-to-itinerary").hidden = !planned;
-  byId("map-scope-field").hidden = !planned;
+  const showItinerary = mapTool === "itinerary" && itinerary.ready;
+  byId("map-back-to-itinerary").hidden = !showItinerary;
+  byId("map-scope-field").hidden = !showItinerary;
   const allDays = byId("map-scope").value === "trip";
-  const daily = planned && !allDays;
-  const stops = planned ? itinerary.stops.filter(stop => allDays || stop.day === activeDay) : [];
-  const places = planned ? stops.map(stop => stop.place)
+  const showDayRoute = showItinerary && !allDays;
+  const stops = showItinerary ? itinerary.stops.filter(stop => allDays || stop.day === activeDay) : [];
+  const places = showItinerary ? stops.map(stop => stop.place)
     : [...visiblePlaces(), ...tripExtras.places];
   const uniquePlaces = new Map();
   for (const place of places) {
@@ -23,18 +23,23 @@ function renderMap(keepCamera = false) {
   const points = new Map();
   let number = 0;
   for (const place of uniquePlaces.values()) {
+    // Keep stop numbers in order even if some stops cannot appear on the map.
     number += 1;
     if (!hasCoordinates(place)) continue;
-    const label = planned && allDays ? "" : String(number);
+    const label = showItinerary && allDays ? "" : String(number);
     points.set(place.id, { place, label });
   }
   if (!points.has(selectedMapPlace)) selectedMapPlace = null;
   if (mapPlaceDetails && !points.has(mapPlaceDetails.id) && !mapPlaceDetails.googlePlaceId) mapPlaceDetails = null;
-  const route = daily ? [...points.values()].map(item => item.place) : [];
+  // The line joins stops in order. The directions link opens a walking route in Google Maps.
+  const route = showDayRoute ? [...points.values()].map(item => item.place) : [];
   const summary = points.size ? countLabel(points.size, "place") : "No places on this map yet";
-  const scope = daily ? `Day ${dayNumber(activeDay)}` : (planned ? "All days" : "");
+  let scope = "";
+  if (showDayRoute) scope = `Day ${dayNumber(activeDay)}`;
+  else if (showItinerary) scope = "All days";
   byId("map-summary").textContent = [scope, route.length > 1 ? "Stop order" : summary].filter(Boolean).join(" · ");
-  setWalkingDirections(byId("map-directions"), daily && route.length === stops.length ? route : []);
+  const hasEveryStop = route.length === stops.length;
+  setWalkingDirections(byId("map-directions"), showDayRoute && hasEveryStop ? route : []);
   tripMap.show(trip.city, [...points.values()], new Set(tripExtras.places.map(place => place.id)), route, keepCamera);
   renderMapPlace();
   updateMapHighlight();
@@ -87,8 +92,10 @@ function linkPlaceToMap(row, place) {
   const control = button(place.name, () => {
     if (shortlistDialog.contains(row)) {
       shortlistDialog.close();
-      mapTool = row.closest("#plan-days") || (mapTool === "itinerary" && itinerary.stops.some(stop => stop.place.id === place.id))
-        ? "itinerary" : "places";
+      const isItineraryRow = row.closest("#plan-days");
+      const showItinerary = isItineraryRow
+        || (mapTool === "itinerary" && itinerary.stops.some(stop => stop.place.id === place.id));
+      mapTool = showItinerary ? "itinerary" : "places";
       renderMap();
       selectMapPlace(place, false);
     } else {
@@ -157,6 +164,7 @@ async function selectGoogleMapPlace(id) {
   renderMapPlace();
   try {
     const place = await tripMap.lookupGooglePlace(id);
+    // The user may have picked a different pin while the details were loading.
     if (mapPoiRequest !== request) return;
     const localPlace = pickedPlace(place) ?? visiblePlaces().find(item => samePlace(item, place));
     openMapPlace(localPlace ?? place);

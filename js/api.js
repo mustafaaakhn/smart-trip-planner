@@ -12,10 +12,9 @@ async function callApi(path, params, signal, { timeout = 15_000, ...options } = 
   const deadline = AbortSignal.timeout(timeout);
   let response;
   try {
-    response = await fetch(url, {
-      ...options,
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-    });
+    // A new search can cancel the request before the deadline.
+    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    response = await fetch(url, { ...options, signal: requestSignal });
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error.name === "TimeoutError") {

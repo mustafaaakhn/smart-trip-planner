@@ -3,12 +3,14 @@
 function amountInCents(input) {
   const amount = input.valueAsNumber;
   if (!input.validity.valid || !Number.isFinite(amount) || amount < 0) return null;
+  // Add expenses as whole cents to avoid rounding errors in totals.
   const cents = Math.round(amount * 100);
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
 function renderBudget() {
   const { expenses } = tripExtras;
+  // Older expenses can have other currencies, so keep their totals separate.
   const totals = new Map();
   for (const expense of expenses) {
     const amount = totals.get(expense.currency) || 0;

@@ -90,6 +90,7 @@ function stopCityRequest() {
 }
 
 function scheduleCitySearch(immediate = false) {
+  // Cancel the previous search and wait for a pause in typing before sending another one.
   stopCityRequest();
   setCityOptions([]);
   status(cityStatus);
@@ -376,7 +377,9 @@ function bindTripSetup() {
     const isSameTrip = sameTrip(trip, details);
     if (!isSameTrip && !(await permitTripChange())) return;
     let plan;
-    if (details.planningMethod === "automatic" && (!isSameTrip || !itinerary.stops.length)) {
+    // Keep an existing plan when the city and travel dates stay the same.
+    const shouldGeneratePlan = details.planningMethod === "automatic" && (!isSameTrip || !itinerary.stops.length);
+    if (shouldGeneratePlan) {
       const controller = new AbortController();
       itineraryRequest = controller;
       updateCreateTripButton();
