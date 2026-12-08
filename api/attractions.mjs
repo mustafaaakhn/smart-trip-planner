@@ -69,12 +69,14 @@ export function createAttractionLookup(fetchUpstream) {
 
   async function getCatalog() {
     if (catalog && Date.now() < refreshAfter) return catalog;
+    // City and category searches share the same catalog download.
     pending ??= fetchCatalog(fetchUpstream).then(places => {
       catalog = places;
       refreshAfter = Date.now() + catalogLifetime;
       return catalog;
     }).catch(error => {
       if (!catalog) throw error;
+      // Keep using the last catalog if a refresh fails.
       refreshAfter = Date.now() + failedRefreshDelay;
       return catalog;
     }).finally(() => { pending = null; });

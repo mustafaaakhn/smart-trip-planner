@@ -62,8 +62,9 @@ export async function autocompleteCities(query, key, signal, fetchUpstream) {
     }).filter(Boolean);
   }
 
-  const cities = await findCandidates("locality");
-  return relevantCities(query, cities.length ? cities : await findCandidates("city"));
+  const localityMatches = await findCandidates("locality");
+  const candidates = localityMatches.length ? localityMatches : await findCandidates("city");
+  return relevantCities(query, candidates);
 }
 
 function cityResult(item, name, country) {
@@ -112,6 +113,7 @@ export async function forecastWeather({ lat, lon }, key, signal, fetchUpstream) 
   const days = new Map();
   for (const entry of payload.list) {
     if (!Number.isFinite(entry?.dt)) continue;
+    // Group daytime forecasts by the destination's date using its UTC offset.
     const local = new Date((entry.dt + timezone) * 1000);
     const hour = local.getUTCHours();
     if (!Number.isFinite(hour) || hour < 9 || hour >= 21) continue;
@@ -154,6 +156,7 @@ export async function searchPlaces(city, selectedInterests, offset, key, signal,
   const places = features.map(normalizePlace)
     .filter(place => place?.touristScore && place.matches.some(match => activeInterests.includes(match)))
     .sort((first, second) => second.touristScore - first.touristScore);
+  // Advance by the provider's page size even if local filters removed some results.
   const nextOffset = features.length === placesPageSize ? offset + placesPageSize : null;
   if (name && !places.length && nextOffset === null && offset === 0) {
     return { places: await findNamedLocations(name, location, selectedInterests, key, signal, fetchUpstream), nextOffset };
@@ -238,8 +241,12 @@ function touristScore(categories, raw, namedReference, bbox) {
   if (raw?.memorial === "plaque" && !namedReference && !historic) return 0;
   if (inCategory("leisure.park")) {
     const [west, south, east, north] = Array.isArray(bbox) ? bbox : [];
-    const widePark = [west, south, east, north].every(Number.isFinite)
-      && (east - west) * (north - south) * 111_200 ** 2 * Math.cos(south * Math.PI / 180) >= 50_000;
+    // Use the area of the bounding box as a rough size for the park.
+    let widePark = false;
+    if ([west, south, east, north].every(Number.isFinite)) {
+      const areaInSquareMeters = (east - west) * (north - south) * 111_200 ** 2 * Math.cos(south * Math.PI / 180);
+      widePark = areaInSquareMeters >= 50_000;
+    }
     const specialPark = inCategory("leisure.park.nature_reserve") || raw?.["garden:type"] === "botanical"
       || /(?:botanical|arboretum|historic)/i.test(raw?.name ?? "");
     return specialPark || historic || tourism || widePark || raw?.wikipedia ? 60 + 20 * Number(namedReference) : 0;

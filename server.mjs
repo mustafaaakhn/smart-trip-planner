@@ -8,6 +8,7 @@ import { findPlacePhoto, photoFileName, photoItemId } from "./api/photos.mjs";
 import { createAttractionLookup } from "./api/attractions.mjs";
 import { buildTripPlan, readPlanDetails } from "./api/planner.mjs";
 
+// Only serve the public files listed here.
 const staticFiles = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
@@ -114,6 +115,7 @@ function createProviderLookup(key, unavailableMessage) {
     if (previous && previous.expires > now) return previous.value;
     if (previous) cache.delete(query);
 
+    // Cached results do not count toward the provider request limit.
     if (now - windowStart >= quotaWindow) {
       requests = 0;
       windowStart = now;
@@ -149,6 +151,7 @@ export function createTripServer({
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Content-Security-Policy", `default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org ${photoSources}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
     const controller = new AbortController();
+    // Stop upstream work if the browser disconnects before the response is sent.
     response.once("close", () => {
       if (!response.writableEnded) controller.abort();
     });
@@ -156,7 +159,8 @@ export function createTripServer({
     try {
       const url = new URL(request.url, "http://localhost");
       const isApi = url.pathname.startsWith("/api/");
-      const methods = url.pathname === "/api/itinerary" ? ["POST"] : isApi ? ["GET"] : ["GET", "HEAD"];
+      let methods = isApi ? ["GET"] : ["GET", "HEAD"];
+      if (url.pathname === "/api/itinerary") methods = ["POST"];
       if (!methods.includes(request.method)) {
         response.setHeader("Allow", methods.join(", "));
         return sendJson(response, 405, { error: "Request method not supported." });
@@ -203,6 +207,7 @@ export function createTripServer({
             if (!openWeatherKey || !(error instanceof ServiceError)) throw error;
           }
         }
+        // Fall back to OpenWeather if Geoapify cannot supply any cities.
         if (!cities.length && (openWeatherKey || !geoapifyKey)) {
           cities = await lookupOpenWeather(`cities:${query}`, key => searchCities(query, key, controller.signal, fetchUpstream));
         }
@@ -235,11 +240,17 @@ export function createTripServer({
       if (url.pathname === "/api/places") {
         const { lat, lon, interests, offset, name } = readPlaceSearch(url.searchParams);
         const city = { lat, lon };
-        const places = name
-          ? await lookupGeoapify(JSON.stringify([lat, lon, interests, offset, name]),
-            key => searchPlaces(city, interests, offset, key, controller.signal, fetchUpstream, name))
-          : offset ? { places: [], nextOffset: null } : await recommendAttractions(city, interests);
-        if (!controller.signal.aborted) sendJson(response, 200, places);
+        // Name searches use Geoapify. The ranked catalog fits in one API response.
+        let results;
+        if (name) {
+          results = await lookupGeoapify(JSON.stringify([lat, lon, interests, offset, name]),
+            key => searchPlaces(city, interests, offset, key, controller.signal, fetchUpstream, name));
+        } else if (offset === 0) {
+          results = await recommendAttractions(city, interests);
+        } else {
+          results = { places: [], nextOffset: null };
+        }
+        if (!controller.signal.aborted) sendJson(response, 200, results);
         return;
       }
 
@@ -249,6 +260,7 @@ export function createTripServer({
       const [filename, mimeType] = asset;
       const data = await readFile(new URL(filename, import.meta.url));
       if (filename === "index.html" && googleMapsBrowserKey) {
+        // Google Maps needs extra origins and a fresh nonce for the page's scripts and styles.
         const nonce = randomBytes(18).toString("base64");
         const googleResources = "https://*.googleapis.com https://*.gstatic.com https://*.google.com";
         response.setHeader("Content-Security-Policy", [

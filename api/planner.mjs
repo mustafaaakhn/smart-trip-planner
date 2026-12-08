@@ -23,6 +23,7 @@ export function readPlanDetails(body) {
 function validDay(day) {
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const stamp = Date.parse(day);
+  // A round trip catches dates that JavaScript rolls into the next month.
   return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day;
 }
 
@@ -33,6 +34,7 @@ function distinctPlaces(places) {
     const duplicate = result.some(other => {
       if (other.id === place.id) return true;
       if (place.wikidata && other.wikidata) return place.wikidata === other.wikidata;
+      // Different providers can give the same nearby place different IDs.
       return place.name.localeCompare(other.name, undefined, { sensitivity: "base" }) === 0
         && distanceSquared(place, other) < .00045 ** 2;
     });
@@ -45,25 +47,29 @@ export async function buildTripPlan(trip, { recommend, findMore, getForecast, si
   const arrivalTime = Date.parse(trip.arrival);
   const tripDays = (Date.parse(trip.departure) - arrivalTime) / dayMilliseconds + 1;
   const target = stopsPerDay * tripDays;
+  // Fetch the forecast and recommendations together so one service does not hold up the other.
   const [weather, recommended] = await Promise.all([
-    getForecast().then(values => values.filter(({ day }) => day >= trip.arrival && day <= trip.departure)).catch(() => null),
+    getForecast()
+      .then(days => days.filter(({ day }) => day >= trip.arrival && day <= trip.departure))
+      .catch(() => null),
     recommend().catch(() => null),
   ]);
   signal.throwIfAborted();
   let places = distinctPlaces(recommended?.places ?? []);
-  let more;
+  let extraResults;
   if (places.length < target && findMore) {
-    more = await findMore().catch(() => null);
+    extraResults = await findMore().catch(() => null);
     signal.throwIfAborted();
-    if (more) places = distinctPlaces([...places, ...more.places]);
+    if (extraResults) places = distinctPlaces([...places, ...extraResults.places]);
   }
   if (!places.length) {
-    if (!recommended && !more) {
+    if (!recommended && !extraResults) {
       throw new ServiceError(503, "Place recommendations are unavailable. Try again or plan it yourself.");
     }
     throw new ServiceError(422, "No matching places were found. Change your interests or choose Plan it myself.");
   }
   const days = planDays(arrivalTime, tripDays, Math.min(target, places.length), weather);
-  const lowBudget = trip.budget !== null && trip.budget / trip.people / tripDays < 25;
+  const budgetPerPersonPerDay = trip.budget === null ? null : trip.budget / trip.people / tripDays;
+  const lowBudget = budgetPerPersonPerDay !== null && budgetPerPersonPerDay < 25;
   return { stops: scheduleStops(days, places, lowBudget), weather };
 }

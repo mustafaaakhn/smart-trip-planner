@@ -46,6 +46,7 @@ async function commonsPhoto(file, signal, fetchUpstream) {
   const license = textOnly(metadata?.LicenseShortName?.value);
   const author = textOnly(metadata?.Attribution?.value || metadata?.Artist?.value);
   const freelyLicensed = /^CC BY(?:-SA)? \d/i.test(license);
+  // Only show photos with a supported license and any credit that license needs.
   if (!freelyLicensed && !/^(?:CC0|Public domain)/i.test(license)) return null;
   if (freelyLicensed && !author) return null;
   const image = fromHost(info?.thumburl || info?.url, photoHosts);
@@ -109,6 +110,7 @@ function flickrPhoto(result) {
   if (!author && (result.license === "by" || result.license === "by-sa")) return null;
   const source = fromHost(result.foreign_landing_url, ["www.flickr.com", "flickr.com"]);
   const image = typeof result.url === "string" ? result.url : "";
+  // Check that the image and the source page refer to the same Flickr photo.
   const photoId = /^https:\/\/(?:www\.)?flickr\.com\/photos\/[^/]+\/(\d+)\/?$/.exec(source)?.[1];
   const imageId = /^https:\/\/(?:live|farm\d+|c\d+)\.staticflickr\.com\/\d+\/(\d+)_[a-f\d]+(?:_[a-z0-9]+)?\.(?:jpe?g|png|webp)$/i.exec(image)?.[1];
   if (!photoId || photoId !== imageId) return null;
