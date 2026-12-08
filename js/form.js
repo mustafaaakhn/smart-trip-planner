@@ -1,14 +1,10 @@
 "use strict";
 
-let cityOptions = [];
-let selectedCity = null;
-let highlightedCity = -1;
-let cityRequest;
-let cityTimer;
-let draftStart = "";
-let draftEnd = "";
+const destinationRows = [];
+let destinationSerial = 0;
 let itineraryRequest;
 
+// Providers can return multiple entries for the same display name.
 function distinctCities(cities) {
   const labels = new Set();
   const results = [];
@@ -21,105 +17,149 @@ function distinctCities(cities) {
   return results;
 }
 
-function closeCityList() {
-  cityList.hidden = true;
-  highlightedCity = -1;
-  cityInput.setAttribute("aria-expanded", "false");
-  cityInput.removeAttribute("aria-activedescendant");
-  for (const option of cityList.children) option.setAttribute("aria-selected", "false");
-}
+// Each city field keeps its own suggestions, keyboard highlight and pending search.
+function bindCitySearch(row, list, feedback) {
+  const { input } = row;
+  let options = [];
+  let highlighted = -1;
+  let request;
+  let timer;
 
-function openCityList() {
-  if (!cityOptions.length || document.activeElement !== cityInput) return;
-  cityList.hidden = false;
-  cityInput.setAttribute("aria-expanded", "true");
-}
-
-function setCityOptions(results) {
-  closeCityList();
-  cityOptions = results;
-  const items = results.map((city, index) => {
-    const option = element("li", "city-option");
-    option.id = `city-result-${index}`;
-    option.dataset.index = index;
-    option.setAttribute("role", "option");
-    option.setAttribute("aria-selected", "false");
-    const marker = element("span", "city-marker");
-    marker.append(icon("pin"));
-    const copy = element("div", "city-option-copy");
-    copy.append(element("strong", "", city.name));
-    const location = cityLocation(city);
-    if (location) copy.append(element("span", "", location));
-    option.append(marker, copy);
-    return option;
-  });
-  cityList.replaceChildren(...items);
-  openCityList();
-}
-
-function selectCity(index) {
-  selectedCity = cityOptions[index];
-  if (!selectedCity) return;
-  cityInput.value = cityLabel(selectedCity);
-  cityInput.removeAttribute("aria-invalid");
-  status(basicsStatus);
-  status(cityStatus);
-  setCityOptions([]);
-}
-
-function moveCityHighlight(offset) {
-  openCityList();
-  if (cityList.hidden) return;
-  const last = cityOptions.length - 1;
-  if (highlightedCity < 0) highlightedCity = offset > 0 ? 0 : last;
-  else highlightedCity = Math.max(0, Math.min(last, highlightedCity + offset));
-  for (const [index, option] of [...cityList.children].entries()) {
-    option.setAttribute("aria-selected", String(index === highlightedCity));
+  function closeList() {
+    list.hidden = true;
+    highlighted = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    for (const option of list.children) option.setAttribute("aria-selected", "false");
   }
-  const option = cityList.children[highlightedCity];
-  cityInput.setAttribute("aria-activedescendant", option.id);
-  option.scrollIntoView({ block: "nearest" });
-}
 
-function stopCityRequest() {
-  clearTimeout(cityTimer);
-  cityTimer = null;
-  cityRequest?.abort();
-  cityRequest = null;
-  cityInput.removeAttribute("aria-busy");
-}
+  function openList() {
+    if (!options.length || document.activeElement !== input) return;
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
 
-function scheduleCitySearch(immediate = false) {
-  // Cancel the previous search and wait for a pause in typing before sending another one.
-  stopCityRequest();
-  setCityOptions([]);
-  status(cityStatus);
-  const query = cityInput.value.trim();
-  if (selectedCity || query.length < 2) return;
-  if (immediate) findCities(query);
-  else cityTimer = setTimeout(() => findCities(query), 350);
-}
+  function setOptions(results) {
+    closeList();
+    options = results;
+    const items = results.map((city, index) => {
+      const option = element("li", "city-option");
+      option.id = `${input.id}-result-${index}`;
+      option.dataset.index = index;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      const marker = element("span", "city-marker");
+      marker.append(icon("pin"));
+      const copy = element("div", "city-option-copy");
+      copy.append(element("strong", "", city.name));
+      const location = cityLocation(city);
+      if (location) copy.append(element("span", "", location));
+      option.append(marker, copy);
+      return option;
+    });
+    list.replaceChildren(...items);
+    openList();
+  }
 
-async function findCities(query) {
-  cityTimer = null;
-  const request = new AbortController();
-  cityRequest = request;
-  cityInput.setAttribute("aria-busy", "true");
-  status(cityStatus, "Searching for cities…");
-  try {
-    const results = distinctCities(await searchCities(query, request.signal));
-    if (cityRequest !== request) return;
-    setCityOptions(results);
-    status(cityStatus, results.length ? `${countLabel(results.length, "city", "cities")} found.` : "No cities found. Try a different name or include a country code.");
-  } catch (error) {
-    if (cityRequest !== request) return;
-    status(cityStatus, apiErrorMessage(error), true);
-  } finally {
-    if (cityRequest === request) {
-      cityRequest = null;
-      cityInput.removeAttribute("aria-busy");
+  function select(index) {
+    if (!options[index]) return;
+    row.city = options[index];
+    input.value = cityLabel(row.city);
+    input.removeAttribute("aria-invalid");
+    status(basicsStatus);
+    status(feedback);
+    setOptions([]);
+  }
+
+  function moveHighlight(offset) {
+    openList();
+    if (list.hidden) return;
+    const last = options.length - 1;
+    if (highlighted < 0) highlighted = offset > 0 ? 0 : last;
+    else highlighted = Math.max(0, Math.min(last, highlighted + offset));
+    for (const [index, option] of [...list.children].entries()) {
+      option.setAttribute("aria-selected", String(index === highlighted));
+    }
+    const option = list.children[highlighted];
+    input.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
+  }
+
+  function cancelRequest() {
+    clearTimeout(timer);
+    timer = null;
+    request?.abort();
+    request = null;
+    input.removeAttribute("aria-busy");
+  }
+
+  // Wait for a pause in typing and ignore responses for an older search.
+  function scheduleSearch(immediate = false) {
+    cancelRequest();
+    setOptions([]);
+    status(feedback);
+    const query = input.value.trim();
+    if (row.city || query.length < 2) return;
+    if (immediate) findCities(query);
+    else timer = setTimeout(() => findCities(query), 350);
+  }
+
+  async function findCities(query) {
+    timer = null;
+    const controller = new AbortController();
+    request = controller;
+    input.setAttribute("aria-busy", "true");
+    status(feedback, "Searching for cities…");
+    try {
+      const results = distinctCities(await searchCities(query, controller.signal));
+      if (request !== controller) return;
+      setOptions(results);
+      status(feedback, results.length ? `${countLabel(results.length, "city", "cities")} found.` : "No cities found. Try a different name or include a country code.");
+    } catch (error) {
+      if (request !== controller) return;
+      status(feedback, apiErrorMessage(error), true);
+    } finally {
+      if (request === controller) {
+        request = null;
+        input.removeAttribute("aria-busy");
+      }
     }
   }
+
+  input.addEventListener("input", event => {
+    row.city = null;
+    if (event.isComposing) {
+      cancelRequest();
+      setOptions([]);
+      return;
+    }
+    scheduleSearch();
+  });
+  input.addEventListener("compositionend", () => scheduleSearch());
+  input.addEventListener("focus", openList);
+  input.addEventListener("blur", closeList);
+  input.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && options.length) {
+      event.preventDefault();
+      moveHighlight(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Escape" && (!list.hidden || request || timer)) {
+      event.preventDefault();
+      cancelRequest();
+      closeList();
+      status(feedback);
+    } else if (event.key === "Enter" && !row.city) {
+      event.preventDefault();
+      if (!list.hidden) select(Math.max(0, highlighted));
+      else if (!request) scheduleSearch(true);
+    }
+  });
+  list.addEventListener("mousedown", event => event.preventDefault());
+  list.addEventListener("click", event => {
+    const option = event.target.closest("[data-index]");
+    if (option) select(Number(option.dataset.index));
+  });
+  return cancelRequest;
 }
 
 function fieldError(field, message, feedback = basicsStatus) {
@@ -131,45 +171,168 @@ function fieldError(field, message, feedback = basicsStatus) {
   return null;
 }
 
-function refreshDateLabels() {
-  const hasDates = Boolean(draftStart || draftEnd);
-  const placeholder = hasDates ? "Select a date" : "Select dates";
-  byId("departure-date-label").textContent = hasDates ? "Departure date" : "Travel dates";
-  byId("return-date-field").hidden = !hasDates;
-
-  byId("departure-date-value").textContent = draftStart
-    ? shortDateFormat.format(dayStamp(draftStart)) : placeholder;
-  departureDateButton.classList.toggle("date-filled", Boolean(draftStart));
-
-  byId("return-date-value").textContent = draftEnd
-    ? shortDateFormat.format(dayStamp(draftEnd)) : placeholder;
-  returnDateButton.classList.toggle("date-filled", Boolean(draftEnd));
+// Give the label and selected value unique IDs so both announce with the button.
+function bindDateField(row, attribute, suffix) {
+  const field = row.querySelector(`[data-${attribute}]`);
+  const label = field.querySelector(".field-label");
+  const button = field.querySelector("button");
+  const value = button.querySelector("span");
+  button.id = `${attribute}-date${suffix}`;
+  label.id = `${button.id}-label`;
+  value.id = `${button.id}-value`;
+  button.setAttribute("aria-labelledby", `${label.id} ${value.id}`);
+  return button;
 }
 
-function selectTripDates(start, end) {
-  if (start < todayDate()) {
-    fieldError(departureDateButton, "Choose a departure date from today onward.");
+// Keep one range button on a new single-city trip. Show both dates when there is a stay to edit.
+function refreshDateLabels(row) {
+  const compact = destinationRows.length === 1 && !row.arrival && !row.departure;
+  row.box.querySelector("[data-arrival] .field-label").textContent = compact ? "Travel dates" : "Arrival date";
+  row.box.querySelector("[data-departure]").hidden = compact;
+  for (const [button, date] of [[row.arrivalButton, row.arrival], [row.departureButton, row.departure]]) {
+    button.querySelector("span").textContent = date
+      ? shortDateFormat.format(dayStamp(date)) : compact ? "Select dates" : "Select a date";
+    button.classList.toggle("date-filled", Boolean(date));
+  }
+}
+
+// Re-label the remaining rows after removal while keeping their input and list IDs stable.
+function refreshDestinationRows() {
+  for (const [index, row] of destinationRows.entries()) {
+    const heading = `City ${index + 1}`;
+    row.legend.textContent = heading;
+    row.legend.hidden = destinationRows.length === 1;
+    row.remove.hidden = index === 0;
+    row.remove.setAttribute("aria-label", `Remove ${heading.toLowerCase()}`);
+    refreshDateLabels(row);
+  }
+}
+
+// Keep city selections and date ranges attached to their own controls.
+function appendDestination({ city = null, arrival = "", departure = "" } = {}) {
+  const box = byId("destination-template").content.firstElementChild.cloneNode(true);
+  const number = ++destinationSerial;
+  const suffix = number === 1 ? "" : `-${number}`;
+  const input = box.querySelector("input");
+  const list = box.querySelector(".city-options");
+  const feedback = box.querySelector(".field-status");
+  input.id = `city${suffix}`;
+  list.id = `city-options${suffix}`;
+  feedback.id = `city-status${suffix}`;
+  box.querySelector("[data-city-label]").htmlFor = input.id;
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-describedby", feedback.id);
+  if (city) input.value = cityLabel(city);
+
+  const row = {
+    box, input, city, arrival, departure,
+    legend: box.querySelector("legend"),
+    remove: box.querySelector(".remove-city"),
+    arrivalButton: bindDateField(box, "arrival", suffix),
+    departureButton: bindDateField(box, "departure", suffix),
+  };
+  row.cancelSearch = bindCitySearch(row, list, feedback);
+  row.arrivalButton.addEventListener("click", () => openArrivalCalendar(row));
+  row.departureButton.addEventListener("click", () => openDepartureCalendar(row));
+  row.remove.addEventListener("click", () => {
+    const index = destinationRows.indexOf(row);
+    row.cancelSearch();
+    destinationRows.splice(index, 1);
+    box.remove();
+    refreshDestinationRows();
+    status(basicsStatus);
+    (destinationRows[index]?.input || byId("add-city")).focus();
+  });
+  destinationRows.push(row);
+  byId("trip-destinations").append(box);
+  return row;
+}
+
+// A stay occupies its departure day, so the next city starts at least one day later.
+function earliestArrival(row) {
+  const previous = destinationRows[destinationRows.indexOf(row) - 1]?.departure;
+  return previous ? shiftedDate(previous, 1) : todayDate();
+}
+
+function selectTripDates(row, arrival, departure) {
+  row.arrival = arrival;
+  row.departure = departure;
+  for (const { arrivalButton, departureButton } of destinationRows) {
+    arrivalButton.removeAttribute("aria-invalid");
+    departureButton.removeAttribute("aria-invalid");
+  }
+  status(basicsStatus);
+  refreshDateLabels(row);
+}
+
+function openArrivalCalendar(row) {
+  const dates = {
+    selected: row.arrival,
+    min: earliestArrival(row),
+    start: row.arrival,
+    end: row.departure,
+    fromToday: true,
+  };
+  if (destinationRows.length === 1) {
+    const end = row.departure >= todayDate() ? row.departure : "";
+    openCalendar({
+      ...dates,
+      end,
+      title: end ? "Select an arrival date" : "Select travel dates",
+      onSelectRange: (arrival, departure) => selectTripDates(row, arrival, departure),
+    });
     return;
   }
-  draftStart = start;
-  draftEnd = end;
-  departureDateButton.removeAttribute("aria-invalid");
-  returnDateButton.removeAttribute("aria-invalid");
-  status(basicsStatus);
-  refreshDateLabels();
+  openCalendar({
+    ...dates,
+    title: "Select an arrival date",
+    onSelect: arrival => selectTripDates(row, arrival, row.departure >= arrival ? row.departure : ""),
+  });
 }
 
+function openDepartureCalendar(row) {
+  if (!row.arrival || row.arrival < todayDate() || row.arrival < earliestArrival(row)) {
+    openArrivalCalendar(row);
+    return;
+  }
+  openCalendar({
+    title: "Select a departure date",
+    selected: row.departure,
+    initial: row.arrival,
+    min: row.arrival,
+    start: row.arrival,
+    end: row.departure,
+    fromToday: true,
+    onSelect: departure => selectTripDates(row, row.arrival, departure),
+  });
+}
+
+// Keep the flat request for one city and include the ordered stays for multi-city trips.
+function readDestinationDraft() {
+  const destinations = destinationRows.map(({ city, arrival, departure }) => ({ city, arrival, departure }));
+  const details = { ...destinations[0], departure: destinations.at(-1).departure };
+  if (destinations.length > 1) details.destinations = destinations;
+  return details;
+}
+
+// Validate in travel order and focus the first field that needs attention.
 function readBasics() {
-  if (!cityInput.value.trim()) return fieldError(cityInput, "Enter the name of the city you want to visit.");
-  if (!selectedCity) return fieldError(cityInput, "Choose a city from the suggestions.");
-  if (!draftStart) return fieldError(departureDateButton, "Choose your travel dates.");
-  if (draftStart < todayDate()) return fieldError(departureDateButton, "Choose a departure date from today onward.");
-  if (!draftEnd) return fieldError(returnDateButton, "Choose a return date.");
-  if (draftEnd < draftStart) return fieldError(returnDateButton, "The return date cannot be before the departure date.");
+  let previousDeparture = "";
+  const today = todayDate();
+  for (const { city, input, arrival, departure, arrivalButton, departureButton } of destinationRows) {
+    if (!input.value.trim()) return fieldError(input, "Enter the name of the city you want to visit.");
+    if (!city) return fieldError(input, "Choose a city from the suggestions.");
+    if (!arrival) return fieldError(arrivalButton, destinationRows.length === 1 ? "Choose your travel dates." : "Choose an arrival date.");
+    if (arrival < today) return fieldError(arrivalButton, "Choose an arrival date from today onward.");
+    if (arrival <= previousDeparture) return fieldError(arrivalButton, "Choose an arrival date after the previous city's departure.");
+    if (!departure) return fieldError(departureButton, "Choose a departure date.");
+    if (departure < arrival) return fieldError(departureButton, "The departure date must be on or after arrival.");
+    previousDeparture = departure;
+  }
   if (!Number.isSafeInteger(peopleInput.valueAsNumber) || peopleInput.valueAsNumber < 1) {
     return fieldError(peopleInput, "Enter a whole number of travellers, at least 1.");
   }
-  return { city: selectedCity, arrival: draftStart, departure: draftEnd, people: peopleInput.valueAsNumber };
+  return { ...readDestinationDraft(), people: peopleInput.valueAsNumber };
 }
 
 function readPreferences() {
@@ -200,8 +363,7 @@ function updateCreateTripButton() {
     createTripButton.textContent = "Explore places";
     return;
   }
-  const keepPlan = itinerary.stops.length && selectedCity
-    && sameTrip(trip, { city: selectedCity, arrival: draftStart, departure: draftEnd });
+  const keepPlan = itinerary.stops.length && sameTrip(trip, readDestinationDraft());
   createTripButton.textContent = keepPlan ? "Save trip details" : "Generate itinerary";
 }
 
@@ -236,19 +398,22 @@ function showStep(step, focus = true) {
 
 function clearTripFormFeedback() {
   for (const input of form.querySelectorAll("[aria-invalid]")) input.removeAttribute("aria-invalid");
-  status(cityStatus);
   status(basicsStatus);
   status(preferencesStatus);
 }
 
+// Rebuild the editor from a saved trip or create one blank destination for a new trip.
+function resetDestinations(stays = [{}]) {
+  for (const row of destinationRows) row.cancelSearch();
+  destinationRows.length = 0;
+  destinationSerial = 0;
+  byId("trip-destinations").replaceChildren();
+  for (const stay of stays) appendDestination(stay);
+  refreshDestinationRows();
+}
+
 function fillForm(details) {
-  stopCityRequest();
-  selectedCity = details.city;
-  cityInput.value = cityLabel(details.city);
-  setCityOptions([]);
-  draftStart = details.arrival;
-  draftEnd = details.departure;
-  refreshDateLabels();
+  resetDestinations(tripDestinations(details));
   peopleInput.value = details.people;
   budgetInput.value = details.currency === budgetCurrency ? (details.budget ?? "") : "";
   for (const input of interestInputs) input.checked = details.interests.includes(input.value);
@@ -256,69 +421,16 @@ function fillForm(details) {
   clearTripFormFeedback();
 }
 
-function openDepartureCalendar() {
-  const end = draftEnd >= todayDate() ? draftEnd : "";
-  openCalendar({
-    title: end ? "Select a departure date" : "Select travel dates",
-    selected: draftStart,
-    start: draftStart,
-    end,
-    fromToday: true,
-    onSelectRange: selectTripDates,
-  });
-}
-
 function bindTripSetup() {
-  cityInput.addEventListener("input", event => {
-    selectedCity = null;
-    if (event.isComposing) {
-      stopCityRequest();
-      setCityOptions([]);
-      return;
-    }
-    scheduleCitySearch();
-  });
-  cityInput.addEventListener("compositionend", () => scheduleCitySearch());
-  cityInput.addEventListener("focus", openCityList);
-  cityInput.addEventListener("blur", closeCityList);
-  cityInput.addEventListener("keydown", event => {
-    if (event.isComposing) return;
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && cityOptions.length) {
-      event.preventDefault();
-      moveCityHighlight(event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Escape" && (!cityList.hidden || cityRequest || cityTimer)) {
-      event.preventDefault();
-      stopCityRequest();
-      closeCityList();
-      status(cityStatus);
-    } else if (event.key === "Enter" && !selectedCity) {
-      event.preventDefault();
-      if (!cityList.hidden) selectCity(Math.max(0, highlightedCity));
-      else if (!cityRequest) scheduleCitySearch(true);
-    }
-  });
-  cityList.addEventListener("mousedown", event => event.preventDefault());
-  cityList.addEventListener("click", event => {
-    const option = event.target.closest("[data-index]");
-    if (option) selectCity(Number(option.dataset.index));
-  });
-
-  departureDateButton.addEventListener("click", openDepartureCalendar);
-  returnDateButton.addEventListener("click", () => {
-    if (draftStart < todayDate()) {
-      openDepartureCalendar();
-      return;
-    }
-    openCalendar({
-      title: "Select a return date",
-      selected: draftEnd,
-      initial: draftStart,
-      min: draftStart,
-      start: draftStart,
-      end: draftEnd,
-      fromToday: true,
-      onSelect: date => selectTripDates(draftStart, date),
-    });
+  resetDestinations();
+  byId("add-city").addEventListener("click", () => {
+    const previous = destinationRows.at(-1).departure;
+    // Prefill the next day when the previous stay already has dates.
+    const arrival = previous >= todayDate() && previous < lastCalendarDate ? shiftedDate(previous, 1) : "";
+    const row = appendDestination({ arrival });
+    refreshDestinationRows();
+    status(basicsStatus);
+    row.input.focus();
   });
 
   form.addEventListener("input", event => {
@@ -341,13 +453,8 @@ function bindTripSetup() {
   });
 
   byId("new-trip").addEventListener("click", () => {
-    stopCityRequest();
-    selectedCity = null;
-    setCityOptions([]);
     form.reset();
-    draftStart = "";
-    draftEnd = "";
-    refreshDateLabels();
+    resetDestinations();
     clearTripFormFeedback();
     byId("cancel-edit").hidden = !trip;
     showStep("basics", false);
@@ -360,7 +467,7 @@ function bindTripSetup() {
     if (currentStep === "basics") {
       const basics = readBasics();
       if (!basics) return;
-      byId("trip-recap").textContent = `${cityLabel(basics.city)} · ${tripLabel(basics)} · ${countLabel(basics.people, "traveller")}`;
+      byId("trip-recap").textContent = `${tripDestinationLabel(basics)} · ${tripLabel(basics)} · ${countLabel(basics.people, "traveller")}`;
       showStep("preferences");
       return;
     }
@@ -377,7 +484,7 @@ function bindTripSetup() {
     const isSameTrip = sameTrip(trip, details);
     if (!isSameTrip && !(await permitTripChange())) return;
     let plan;
-    // Keep an existing plan when the city and travel dates stay the same.
+    // Keep an existing plan if the destinations and travel dates stay the same.
     const shouldGeneratePlan = details.planningMethod === "automatic" && (!isSameTrip || !itinerary.stops.length);
     if (shouldGeneratePlan) {
       const controller = new AbortController();
@@ -411,13 +518,14 @@ function bindTripSetup() {
     trip = details;
     if (plan) {
       preparingPlan = null;
-      weatherError = plan.weather === null;
-      weatherDays = new Map(plan.weather?.map(day => [day.day, day]));
+      applyPlanWeather(plan);
+      // Save and schedule the same place record, including its destination in a multi-city trip.
       const stops = plan.stops.map(stop => {
-        const picked = pickedPlace(stop.place);
-        if (picked) return { ...stop, place: picked };
-        tripExtras.places.push(stop.place);
-        return stop;
+        const destinationIndex = stop.destinationIndex ?? 0;
+        const place = scopeTripPlace(stop.place, destinationIndex);
+        const picked = pickedPlace(place);
+        if (!picked) tripExtras.places.push(place);
+        return { ...stop, ...(details.destinations ? { destinationIndex } : {}), place: picked || place };
       });
       Object.assign(itinerary, { stops, ready: true, undo: null });
       activeDay = trip.arrival;

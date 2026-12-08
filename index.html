@@ -23,6 +23,7 @@
   <script defer src="./js/map-ui.js"></script>
   <script defer src="./js/plan.js"></script>
   <script defer src="./js/saved.js"></script>
+  <script defer src="./js/trip-destinations.js"></script>
   <script defer src="./js/app.js"></script>
 </head>
 <body>
@@ -83,44 +84,52 @@
       <section id="trip-basics" class="wizard-step" aria-labelledby="basics-title">
         <div class="intro">
           <h1 id="basics-title" tabindex="-1">Where are you going?</h1>
-          <p>Choose your destination and travel dates.</p>
         </div>
         <div class="form-fields">
-          <div class="field-row city-field">
-            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span>
-            <div class="field">
-              <label for="city">City</label>
-              <div class="city-combobox">
-                <input id="city" name="city" type="text" placeholder="e.g. Riga, Paris" required maxlength="120"
-                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="city-options"
-                  aria-describedby="city-status" enterkeyhint="search" spellcheck="false">
-                <ul id="city-options" class="city-options" role="listbox" aria-label="City suggestions" hidden></ul>
+          <div class="destination-list" id="trip-destinations"></div>
+          <button id="add-city" class="button button-quiet add-city" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add city
+          </button>
+
+          <template id="destination-template">
+            <fieldset class="destination-stay">
+              <legend class="destination-legend" hidden></legend>
+              <div class="field-row">
+                <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span>
+                <div class="field">
+                  <div class="destination-city-label">
+                    <label data-city-label>City</label>
+                    <button class="button button-quiet remove-city" type="button" hidden>
+                      <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>Remove
+                    </button>
+                  </div>
+                  <div class="city-combobox">
+                    <input type="text" placeholder="e.g. Riga, Paris" required maxlength="120"
+                      role="combobox" aria-autocomplete="list" aria-expanded="false" enterkeyhint="search" spellcheck="false">
+                    <ul class="city-options" role="listbox" aria-label="City suggestions" hidden></ul>
+                  </div>
+                  <p class="field-status" role="status" hidden></p>
+                </div>
               </div>
-              <p id="city-status" class="field-status" role="status" hidden></p>
-            </div>
-          </div>
-
-          <div class="field-row">
-            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span>
-            <div class="field">
-              <span class="field-label" id="departure-date-label">Travel dates</span>
-              <button id="departure-date" class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog"
-                aria-labelledby="departure-date-label departure-date-value">
-                <span id="departure-date-value">Select dates</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <div id="return-date-field" class="field-row" hidden>
-            <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span>
-            <div class="field">
-              <span class="field-label" id="return-date-label">Return date</span>
-              <button id="return-date" class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog"
-                aria-labelledby="return-date-label return-date-value">
-                <span id="return-date-value">Select a date</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-              </button>
-            </div>
-          </div>
+              <div class="field-row">
+                <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span>
+                <div class="destination-dates">
+                  <div class="field" data-arrival>
+                    <span class="field-label">Travel dates</span>
+                    <button class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog">
+                      <span>Select dates</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                    </button>
+                  </div>
+                  <div class="field" data-departure hidden>
+                    <span class="field-label">Departure date</span>
+                    <button class="date-trigger" type="button" aria-haspopup="dialog" aria-controls="calendar-dialog">
+                      <span>Select a date</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+          </template>
 
           <div class="field-row">
             <span class="field-icon"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg></span>
@@ -244,6 +253,10 @@
               <h2 id="recommendations-title" tabindex="-1"><button class="section-toggle" type="button" aria-expanded="true" aria-controls="recommendations-title-content"><svg class="icon heading-icon" aria-hidden="true"><use href="#i-pin"/></svg>Explore places<svg class="icon section-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h2>
               <div id="recommendations-title-content" class="section-content">
                 <div class="discovery-controls">
+                  <div class="field explore-destination" id="explore-destination-field" hidden>
+                    <label for="explore-destination">Destination</label>
+                    <select id="explore-destination"></select>
+                  </div>
                   <div class="place-search-form" role="search" aria-label="Place search">
                     <label for="place-search">Find a place</label>
                     <div class="place-search-field">
@@ -416,15 +429,12 @@
         <p id="popup-storage-status" class="field-status" role="status" hidden></p>
         <div id="trip-dialog-body" class="trip-dialog-body">
           <div id="shortlist-selection">
-            <p id="shortlist-empty" class="muted">Add the places you want to visit from Explore or the map.</p>
+            <p id="shortlist-empty" class="muted">Add places from Explore or the map.</p>
             <ul id="shortlist" class="shortlist" role="list" aria-label="Selected places"></ul>
           </div>
           <div id="plan-preparing" class="plan-preparing" role="status" hidden>
             <span class="plan-spinner" aria-hidden="true"></span>
-            <div>
-              <strong>Preparing your itinerary</strong>
-              <p>Checking the forecast and arranging your stops.</p>
-            </div>
+            <strong>Preparing your itinerary…</strong>
           </div>
           <section id="day-workspace" aria-labelledby="shortlist-title" hidden>
             <div class="itinerary-tools">
@@ -460,9 +470,9 @@
             </div>
 
             <section class="itinerary-body" id="itinerary-panel" aria-labelledby="day-stops-title">
-              <h3 id="day-stops-title">Stops for this day</h3>
+              <h3 id="day-stops-title">Stops</h3>
               <div id="plan-empty" class="itinerary-empty" hidden>
-                <p>No stops planned for this day.</p>
+                <p>No stops planned.</p>
               </div>
               <div id="plan-days" class="itinerary-days"></div>
               <div id="plan-summary" hidden>
@@ -501,11 +511,10 @@
       <div class="results-top">
         <div class="intro">
           <h1 id="saved-title" tabindex="-1">Trip history</h1>
-          <p>Reopen trips saved in this browser.</p>
         </div>
         <button id="new-trip" class="button button-primary" type="button">New trip</button>
       </div>
-      <p id="saved-empty" class="itinerary-empty">Your saved trips will appear here.</p>
+      <p id="saved-empty" class="itinerary-empty">No trips saved in this browser.</p>
       <div id="saved-list"></div>
       <p id="saved-status" class="field-status" role="status" hidden></p>
     </section>

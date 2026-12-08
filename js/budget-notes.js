@@ -8,6 +8,7 @@ function amountInCents(input) {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+// Update the remaining budget and list the recorded expenses.
 function renderBudget() {
   const { expenses } = tripExtras;
   // Older expenses can have other currencies, so keep their totals separate.
@@ -57,6 +58,7 @@ function renderBudget() {
   }
 }
 
+// Load trip-wide expenses and notes when the workspace opens.
 function showTripRecords() {
   byId("trip-budget-amount").value = trip.currency === budgetCurrency ? (trip.budget ?? "") : "";
   byId("trip-notes").value = tripExtras.notes;

@@ -6,10 +6,12 @@ The course requires students to be the authors of the development work and submi
 
 ## What it does
 
-- Search for a city and explore attractions by name or interest.
-- Choose places manually or generate an itinerary that considers the forecast, budget and distance between stops.
+- Add one or more cities with separate dates and one shared budget.
+- Explore each city's attractions by name or interest, or generate an itinerary using the forecast, budget and distance between stops.
 - Move stops between days, reorder them and view them on a map. Open walking directions in Google Maps.
 - Track spending, take notes and reopen trips from the same browser and site address.
+
+Leave a gap between cities for travel if you need one. Activities stay within each city's dates, and the budget covers the whole trip.
 
 The app uses HTML, CSS and JavaScript in the browser, a Node.js server for the API, and `localStorage` for saved trips. The server serves both the app and its API.
 

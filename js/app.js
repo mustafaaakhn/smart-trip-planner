@@ -2,13 +2,8 @@
 
 const byId = id => document.getElementById(id);
 const form = byId("trip-form");
-const cityInput = byId("city");
-const cityList = byId("city-options");
-const cityStatus = byId("city-status");
 const basicsStatus = byId("basics-status");
 const preferencesStatus = byId("preferences-status");
-const departureDateButton = byId("departure-date");
-const returnDateButton = byId("return-date");
 const peopleInput = byId("people");
 const budgetInput = byId("budget");
 const automaticPlanInput = byId("automatic-plan");
@@ -151,6 +146,7 @@ function money(amount, currency) {
   return new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount);
 }
 
+// Swap between the setup, trip workspace and history on the same page.
 function showView(view) {
   if (view !== "wizard") cancelItineraryRequest();
   if (view !== "results") shortlistDialog.close();
@@ -176,7 +172,7 @@ function showView(view) {
     return;
   }
 
-  document.title = `Trip to ${trip.city.name} | Smart Trip Planner`;
+  document.title = `${tripHeading()} | Smart Trip Planner`;
   byId("results-title").focus();
   for (const id of ["budget-title", "notes-title"]) setSectionExpanded(byId(id).querySelector(".section-toggle"), false);
   placeSearch.value = placeSearchState().query;
@@ -188,15 +184,27 @@ function showView(view) {
   scrollToWorkspace(tripTool, true);
 }
 
-function describeResults() {
-  byId("results-title").textContent = `Trip to ${trip.city.name}`;
-  status(byId("results-location"), cityLocation(trip.city));
-  byId("results-dates").textContent = tripLabel(trip);
-  byId("results-people").textContent = countLabel(trip.people, "traveller");
+function tripHeading() {
+  return `Trip to ${trip.destinations?.length > 1 ? tripDestinationLabel() : trip.city.name}`;
 }
 
+function describeResults() {
+  byId("results-title").textContent = tripHeading();
+  status(byId("results-location"), trip.destinations?.length > 1 ? "" : cityLocation(trip.city));
+  byId("results-dates").textContent = tripLabel(trip);
+  byId("results-people").textContent = countLabel(trip.people, "traveller");
+  renderDestinationSelector();
+}
+
+// Keep existing stops only when every destination and its dates still match.
 function sameTrip(first, second) {
-  return first?.city.id === second.city.id && first.arrival === second.arrival && first.departure === second.departure;
+  const before = tripDestinations(first);
+  const after = tripDestinations(second);
+  return before.length === after.length && before.every((destination, index) => {
+    const other = after[index];
+    return destination.city.id === other.city.id && destination.arrival === other.arrival
+      && destination.departure === other.departure;
+  });
 }
 
 function createItinerary() {

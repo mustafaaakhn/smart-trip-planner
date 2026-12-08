@@ -1,5 +1,6 @@
 "use strict";
 
+// Only use ordinary web links from external place and photo services.
 function parseWebUrl(value) {
   if (typeof value !== "string" || !value) return null;
 

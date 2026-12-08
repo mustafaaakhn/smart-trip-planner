@@ -16,6 +16,7 @@ const staticFiles = new Map([
   ["/css/style.css", ["css/style.css", "text/css; charset=utf-8"]],
   ["/js/app.js", ["js/app.js", "text/javascript; charset=utf-8"]],
   ["/js/calendar.js", ["js/calendar.js", "text/javascript; charset=utf-8"]],
+  ["/js/trip-destinations.js", ["js/trip-destinations.js", "text/javascript; charset=utf-8"]],
   ["/js/web-url.js", ["js/web-url.js", "text/javascript; charset=utf-8"]],
   ["/js/api.js", ["js/api.js", "text/javascript; charset=utf-8"]],
   ["/js/map.js", ["js/map.js", "text/javascript; charset=utf-8"]],
@@ -81,6 +82,7 @@ function readPlaceSearch(params) {
   return { ...location, interests, offset, name };
 }
 
+// Limit the streamed JSON before handing trip details to the planner.
 async function readPlanRequest(request) {
   const type = request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
   if (type !== "application/json") throw new ServiceError(415, "Send the trip preferences as JSON.");
@@ -102,6 +104,7 @@ async function readPlanRequest(request) {
   }
 }
 
+// Keep recent provider responses and enforce a per-provider request limit.
 function createProviderLookup(key, unavailableMessage) {
   const cache = new Map();
   let windowStart = Date.now();
@@ -224,13 +227,14 @@ export function createTripServer({
 
       if (url.pathname === "/api/itinerary") {
         const trip = await readPlanRequest(request);
-        const { city, interests } = trip;
+        const { interests } = trip;
         const { signal } = controller;
+        // The planner supplies the city for each destination's lookups.
         const plan = await buildTripPlan(trip, {
           signal,
-          getForecast: () => getForecast(city, signal),
-          recommend: () => recommendAttractions(city, interests),
-          findMore: geoapifyKey ? () => lookupGeoapify(JSON.stringify([city.lat, city.lon, interests, 0, ""]),
+          getForecast: city => getForecast(city, signal),
+          recommend: city => recommendAttractions(city, interests),
+          findMore: geoapifyKey ? city => lookupGeoapify(JSON.stringify([city.lat, city.lon, interests, 0, ""]),
             key => searchPlaces(city, interests, 0, key, signal, fetchUpstream)) : undefined,
         });
         if (!signal.aborted) sendJson(response, 200, plan);

@@ -17,6 +17,7 @@ export class ServiceError extends Error {
   }
 }
 
+// Turn upstream failures into messages the trip server can return.
 async function request(url, provider, signal, fetchUpstream) {
   const timeout = AbortSignal.timeout(12_000);
   try {
@@ -46,6 +47,7 @@ export async function searchCities(query, key, signal, fetchUpstream) {
   return relevantCities(query, payload.map(item => cityResult(item, item?.local_names?.en || item?.name, item?.country)));
 }
 
+// Allow a country suffix, such as "Riga, LV", to narrow the lookup.
 export async function autocompleteCities(query, key, signal, fetchUpstream) {
   const countryQuery = query.match(/^(.+),\s*([a-z]{2})$/i);
   const params = {
@@ -75,6 +77,7 @@ function cityResult(item, name, country) {
   return { city, confidence: item.rank?.confidence };
 }
 
+// Keep useful name completions and disambiguate names shared by different regions.
 function relevantCities(query, cities) {
   const prefix = searchText(query.split(",", 1)[0]);
   const candidates = cities.filter(Boolean).map(({ city, confidence }) => {
@@ -101,6 +104,7 @@ function relevantCities(query, cities) {
   return [...unique.values()].slice(0, 5);
 }
 
+// Collect a daily forecast the planner can match against the travel dates.
 export async function forecastWeather({ lat, lon }, key, signal, fetchUpstream) {
   const url = new URL("https://api.openweathermap.org/data/2.5/forecast");
   url.search = new URLSearchParams({ lat, lon, units: "metric", appid: key });
@@ -258,6 +262,7 @@ function touristScore(categories, raw, namedReference, bbox) {
   return 0;
 }
 
+// Flatten Geoapify features into fields shared with the itinerary and map.
 function normalizePlace(feature) {
   const properties = feature?.properties;
   if (!properties?.place_id || typeof properties.name !== "string" || !properties.name.trim()) return null;

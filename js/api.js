@@ -44,12 +44,17 @@ function getWeather(city, signal) {
   return callApi("/api/weather", { lat: city.lat, lon: city.lon }, signal);
 }
 
-function generateItinerary({ city, arrival, departure, people, budget, interests }, signal) {
+// Use the original request for a single city and send each range for a longer trip.
+function generateItinerary({ city, arrival, departure, people, budget, interests, destinations }, signal) {
+  const location = ({ lat, lon }) => ({ lat, lon });
+  const dates = destinations?.length > 1
+    ? { destinations: destinations.map(entry => ({ ...entry, city: location(entry.city) })) }
+    : { city: location(city), arrival, departure };
   return callApi("/api/itinerary", null, signal, {
     timeout: 30_000,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ city: { lat: city.lat, lon: city.lon }, arrival, departure, people, budget, interests }),
+    body: JSON.stringify({ ...dates, people, budget, interests }),
   });
 }
 

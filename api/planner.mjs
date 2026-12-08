@@ -1,23 +1,44 @@
 import { ServiceError, placeCategories } from "./providers.mjs";
 import { dayMilliseconds, distanceSquared, planDays, scheduleStops, stopsPerDay } from "./schedule.mjs";
 
+// Accept the original single-city fields as well as an ordered list of visits.
 export function readPlanDetails(body) {
-  const { city, arrival, departure, people, budget, interests } = body ?? {};
-  if (!Number.isFinite(city?.lat) || Math.abs(city.lat) > 90
-    || !Number.isFinite(city.lon) || Math.abs(city.lon) > 180) {
-    throw new ServiceError(400, "Choose a valid city for your itinerary.");
-  }
-  if (!validDay(arrival) || !validDay(departure) || departure < arrival) {
-    throw new ServiceError(400, "Choose valid travel dates for your itinerary.");
-  }
+  const { destinations, people, budget, interests } = body ?? {};
+  const route = destinations === undefined
+    ? readDestination(body)
+    : { destinations: readDestinations(destinations) };
   if (!Number.isSafeInteger(people) || people < 1
     || (budget !== null && (!Number.isFinite(budget) || budget < 0 || !Number.isSafeInteger(Math.round(budget * 100))))
     || !Array.isArray(interests) || interests.length > Object.keys(placeCategories).length
     || interests.some(interest => typeof interest !== "string" || !Object.hasOwn(placeCategories, interest))) {
     throw new ServiceError(400, "Check your trip preferences and try again.");
   }
-  return { city: { lat: city.lat, lon: city.lon }, arrival, departure, people, budget,
-    interests: [...new Set(interests)].sort() };
+  return { ...route, people, budget, interests: [...new Set(interests)].sort() };
+}
+
+function readDestination(destination, index) {
+  const { city, arrival, departure } = destination ?? {};
+  const context = index === undefined ? "your itinerary" : `destination ${index + 1}`;
+  if (!Number.isFinite(city?.lat) || Math.abs(city.lat) > 90
+    || !Number.isFinite(city.lon) || Math.abs(city.lon) > 180) {
+    throw new ServiceError(400, `Choose a valid city for ${context}.`);
+  }
+  if (!validDay(arrival) || !validDay(departure) || departure < arrival) {
+    throw new ServiceError(400, `Choose valid travel dates for ${context}.`);
+  }
+  return { city: { lat: city.lat, lon: city.lon }, arrival, departure };
+}
+
+// Both travel dates belong to the visit. Days between visits can stay unplanned.
+function readDestinations(destinations) {
+  if (!Array.isArray(destinations) || !destinations.length) {
+    throw new ServiceError(400, "Add at least one destination to your itinerary.");
+  }
+  const visits = destinations.map(readDestination);
+  if (visits.some(({ arrival }, index) => index > 0 && arrival <= visits[index - 1].departure)) {
+    throw new ServiceError(400, "Each destination must start after the previous destination ends.");
+  }
+  return visits;
 }
 
 function validDay(day) {
@@ -27,6 +48,7 @@ function validDay(day) {
   return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day;
 }
 
+// A place listed by both providers should appear only once in the visit.
 function distinctPlaces(places) {
   const result = [];
   for (const place of places) {
@@ -43,22 +65,55 @@ function distinctPlaces(places) {
   return result;
 }
 
-export async function buildTripPlan(trip, { recommend, findMore, getForecast, signal }) {
-  const arrivalTime = Date.parse(trip.arrival);
-  const tripDays = (Date.parse(trip.departure) - arrivalTime) / dayMilliseconds + 1;
+function inclusiveDayCount(arrival, departure) {
+  return (Date.parse(departure) - Date.parse(arrival)) / dayMilliseconds + 1;
+}
+
+// Plan each city with the same trip-wide budget and combine the results.
+export async function buildTripPlan(trip, providers) {
+  const { destinations, people, budget } = trip;
+  const first = destinations?.[0] ?? trip;
+  const last = destinations?.at(-1) ?? trip;
+  // The trip budget covers the whole calendar span, including any days in transit.
+  const tripDays = inclusiveDayCount(first.arrival, last.departure);
+  const lowBudget = budget !== null && budget / people / tripDays < 25;
+  if (!destinations) return buildDestinationPlan(trip, providers, lowBudget);
+
+  // Work on visits independently. Promise.all keeps their submitted order in the result.
+  const plans = await Promise.all(destinations.map(async (destination, index) => {
+    try {
+      return await buildDestinationPlan(destination, providers, lowBudget);
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      throw new ServiceError(error.status, `Could not plan destination ${index + 1}. ${error.message}`);
+    }
+  }));
+  const stops = plans.flatMap(({ stops }, destinationIndex) => stops.map(stop => ({ ...stop, destinationIndex })));
+  const weatherFailures = [];
+  for (const [index, plan] of plans.entries()) {
+    if (plan.weather === null) weatherFailures.push(index);
+  }
+  const weather = weatherFailures.length === plans.length ? null
+    : plans.flatMap(plan => plan.weather ?? []).sort((firstDay, secondDay) => firstDay.day.localeCompare(secondDay.day));
+  return { stops, weather, weatherFailures };
+}
+
+// Match places to the forecast and dates for a single visit.
+async function buildDestinationPlan({ city, arrival, departure }, { recommend, findMore, getForecast, signal }, lowBudget) {
+  const tripDays = inclusiveDayCount(arrival, departure);
   const target = stopsPerDay * tripDays;
   // Fetch the forecast and recommendations together so one service does not hold up the other.
   const [weather, recommended] = await Promise.all([
-    getForecast()
-      .then(days => days.filter(({ day }) => day >= trip.arrival && day <= trip.departure))
+    getForecast(city)
+      .then(days => days.filter(({ day }) => day >= arrival && day <= departure))
       .catch(() => null),
-    recommend().catch(() => null),
+    recommend(city).catch(() => null),
   ]);
   signal.throwIfAborted();
   let places = distinctPlaces(recommended?.places ?? []);
   let extraResults;
   if (places.length < target && findMore) {
-    extraResults = await findMore().catch(() => null);
+    extraResults = await findMore(city).catch(() => null);
     signal.throwIfAborted();
     if (extraResults) places = distinctPlaces([...places, ...extraResults.places]);
   }
@@ -68,8 +123,6 @@ export async function buildTripPlan(trip, { recommend, findMore, getForecast, si
     }
     throw new ServiceError(422, "No matching places were found. Change your interests or choose Plan it myself.");
   }
-  const days = planDays(arrivalTime, tripDays, Math.min(target, places.length), weather);
-  const budgetPerPersonPerDay = trip.budget === null ? null : trip.budget / trip.people / tripDays;
-  const lowBudget = budgetPerPersonPerDay !== null && budgetPerPersonPerDay < 25;
+  const days = planDays(Date.parse(arrival), tripDays, Math.min(target, places.length), weather);
   return { stops: scheduleStops(days, places, lowBudget), weather };
 }

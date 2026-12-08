@@ -16,27 +16,29 @@ function dayNumber(day) {
   return dayDifference(trip.arrival, day) + 1;
 }
 
+// Show up to five visit days around the selected date, skipping gaps.
 function renderDayStrip() {
-  const total = dayNumber(trip.departure);
-  const number = dayNumber(activeDay);
+  const total = tripVisitDayCount();
+  const current = tripVisitDayIndex(activeDay);
   const count = Math.min(5, total);
-  const start = Math.min(Math.max(number - 3, 0), total - count);
+  const start = Math.min(Math.max(current - 2, 0), total - count);
   dayStrip.hidden = total === 1;
   dayStrip.replaceChildren();
 
   for (let index = 0; index < count; index += 1) {
-    const day = shiftedDay(trip.arrival, start + index);
+    const day = tripVisitDayAt(start + index);
     const label = `Day ${dayNumber(day)}`;
+    const city = trip.destinations?.length > 1 ? `, ${tripDestinations()[tripDestinationIndex(day)].city.name}` : "";
     const chip = button("", () => {
       updateDay(day);
       dayStrip.querySelector('[aria-current="date"]')?.focus();
     });
     chip.className = "day-chip";
-    chip.setAttribute("aria-label", `${label}, ${shortDateFormat.format(dayStamp(day))}`);
+    chip.setAttribute("aria-label", `${label}, ${shortDateFormat.format(dayStamp(day))}${city}`);
     if (day === activeDay) chip.setAttribute("aria-current", "date");
     chip.append(element("strong", "", label));
     chip.append(element("span", "", dayStripFormat.format(dayStamp(day))));
-    addDropTarget(chip, () => moveStop(draggedStop, day));
+    addDropTarget(chip, () => moveStop(draggedStop, day), () => canMoveStopToDay(draggedStop, day));
     dayStrip.append(chip);
   }
 }
@@ -95,7 +97,10 @@ function renderShortlist() {
   list.replaceChildren(...places.slice().reverse().map((place, index) => {
     const row = element("li", "shortlist-row");
     const copy = element("div", "itinerary-stop-info");
-    copy.append(linkPlaceToMap(row, place), element("p", "place-meta", placeCategory(place)));
+    const destination = trip.destinations?.[place.destinationIndex];
+    const stayLabel = destination ? destinationLabel(destination, trip.destinations) : "";
+    const label = [stayLabel, placeCategory(place)].filter(Boolean).join(" · ");
+    copy.append(linkPlaceToMap(row, place), element("p", "place-meta", label));
 
     const remove = button("", () => {
       removePickedPlace(place);
@@ -105,7 +110,8 @@ function renderShortlist() {
     });
     remove.className = "button button-quiet icon-button remove-stop";
     remove.title = "Remove from places to visit";
-    remove.setAttribute("aria-label", `Remove ${place.name} from places to visit`);
+    const placeLabel = stayLabel ? `${place.name} in ${stayLabel}` : place.name;
+    remove.setAttribute("aria-label", `Remove ${placeLabel} from places to visit`);
     remove.append(icon("trash"));
 
     row.append(placePhoto(place, { creditButton: false }), copy, remove);
@@ -163,6 +169,7 @@ function restoreExploreSection() {
   }
 }
 
+// Wait for weather before scheduling the places the user chose.
 async function planTrip() {
   if (preparingPlan) return;
   const places = placesToPlan();
@@ -185,26 +192,52 @@ async function planTrip() {
   renderPlanActions();
 }
 
+// Add new stops using only the dates of the destination they belong to.
 function arrangePlaces(selected) {
-  const stopsByDay = new Map();
-  const assigned = new Set();
-  for (const stop of itinerary.stops) {
-    stopsByDay.set(stop.day, (stopsByDay.get(stop.day) ?? 0) + 1);
-    assigned.add(stop.place.id);
-  }
+  const assigned = new Set(itinerary.stops.map(stop => stop.place.id));
   const available = selected.filter(place => !assigned.has(place.id));
   if (itinerary.undo && available.some(place => place.id === itinerary.undo.stop.place.id)) itinerary.undo = null;
-  const dayCount = Math.min(dayNumber(trip.departure), available.length);
+  const destinations = tripDestinations();
+  let hasForecast = false;
+  for (const [index, destination] of destinations.entries()) {
+    const places = available.filter(place => (place.destinationIndex ?? 0) === index);
+    if (places.length && arrangeDestinationPlaces(places, destination, index)) hasForecast = true;
+  }
+  if (destinations.length > 1) itinerary.stops.sort((first, second) => first.day.localeCompare(second.day));
+  const previousDestination = activeDestinationIndex();
+  if (!itinerary.ready) activeDay = itinerary.stops.map(stop => stop.day).sort()[0] ?? trip.arrival;
+  itinerary.ready = true;
+  persistTrip();
+  mapTool = "itinerary";
+  if (activeDestinationIndex() !== previousDestination) {
+    resetMapSelection();
+    placeSearchState().page = 0;
+    ensureDiscovery();
+  }
+  renderDayStrip();
+  renderDay();
+  if (shortlistDialog.open && shortlistDialog.dataset.view === "planning") openItinerary();
+  const message = available.length
+    ? `${countLabel(available.length, "place")} scheduled${hasForecast ? "." : " without a weather forecast."}`
+    : "Your itinerary is ready.";
+  announceSelection(message);
+}
+
+// Balance the existing workload and weather while assigning a city's new stops.
+function arrangeDestinationPlaces(places, destination, destinationIndex) {
+  const stopsByDay = new Map();
+  for (const stop of itinerary.stops) stopsByDay.set(stop.day, (stopsByDay.get(stop.day) ?? 0) + 1);
+  const dayCount = Math.min(destinationDayCount(destination), places.length);
   const candidates = new Set();
   for (let offset = 0; offset < dayCount; offset += 1) {
-    candidates.add(shiftedDay(trip.arrival, offset));
+    candidates.add(shiftedDay(destination.arrival, offset));
   }
   for (const day of weatherDays.keys()) {
-    if (day >= trip.arrival && day <= trip.departure && weatherPriority(day)) candidates.add(day);
+    if (day >= destination.arrival && day <= destination.departure && weatherPriority(day)) candidates.add(day);
   }
   const days = [...candidates].sort();
   const priorities = new Set(days.map(weatherPriority).filter(Boolean));
-  const ordered = [...available].sort((first, second) =>
+  const ordered = [...places].sort((first, second) =>
     Number(priorities.has(second.environment)) - Number(priorities.has(first.environment)));
   for (const place of ordered) {
     let day = days[0];
@@ -221,21 +254,12 @@ function arrangePlaces(selected) {
       day = option;
       bestRank = rank;
     }
-    itinerary.stops.push({ day, place });
+    const stop = { day, place };
+    if (place.destinationIndex !== undefined) stop.destinationIndex = destinationIndex;
+    itinerary.stops.push(stop);
     stopsByDay.set(day, (stopsByDay.get(day) ?? 0) + 1);
   }
-  if (!itinerary.ready) activeDay = itinerary.stops.map(stop => stop.day).sort()[0] ?? trip.arrival;
-  itinerary.ready = true;
-  persistTrip();
-  mapTool = "itinerary";
-  renderDayStrip();
-  renderDay();
-  if (shortlistDialog.open && shortlistDialog.dataset.view === "planning") openItinerary();
-  const hasForecast = days.some(day => weatherPriority(day));
-  const message = available.length
-    ? `${countLabel(available.length, "place")} scheduled${hasForecast ? "." : " without a weather forecast."}`
-    : "Your itinerary is ready.";
-  announceSelection(message);
+  return priorities.size > 0;
 }
 
 function stopIndex(stops, target) {
@@ -276,11 +300,20 @@ function focusStop(stop) {
   focusWorkspaceItem(byId("plan-days").querySelector(`[data-stop-id="${CSS.escape(stop.place.id)}"] .move-stop`));
 }
 
+function canMoveStopToDay(stop, day) {
+  return tripDestinationIndex(day) === (stop.destinationIndex ?? 0);
+}
+
+// Reorder a stop or move it to another visit day in the same city.
 function moveStop(stop, day, target, after = false) {
   if (!stop) return;
   const index = stopIndex(itinerary.stops, stop);
   if (index < 0) return;
   if (day === stop.day && (!target || target.place.id === stop.place.id)) return;
+  if (!canMoveStopToDay(stop, day)) {
+    announceSelection("Choose a day in the same destination.", true);
+    return;
+  }
   if (day !== stop.day && stopIndex(itinerary.stops, { day, place: stop.place }) >= 0) {
     announceSelection(`${stop.place.name} is already on Day ${dayNumber(day)}.`, true);
     return;
@@ -292,6 +325,7 @@ function moveStop(stop, day, target, after = false) {
   const destination = target ? stopIndex(itinerary.stops, target) : -1;
   if (destination < 0) itinerary.stops.push(moved);
   else itinerary.stops.splice(destination + Number(after), 0, moved);
+  if (trip.destinations?.length > 1) itinerary.stops.sort((first, second) => first.day.localeCompare(second.day));
   itinerary.undo = null;
   persistTrip();
   updateDay(day);
@@ -302,11 +336,12 @@ function moveStop(stop, day, target, after = false) {
 }
 
 function chooseMoveDay(stop) {
+  const destination = tripDestinations()[stop.destinationIndex ?? 0];
   openCalendar({
     title: `Move ${stop.place.name}`,
     selected: stop.day,
-    min: trip.arrival,
-    max: trip.departure,
+    min: destination.arrival,
+    max: destination.departure,
     onSelect: day => moveStop(stop, day),
   });
 }
@@ -320,9 +355,10 @@ function endDrag() {
   }
 }
 
-function addDropTarget(control, onDrop) {
+// Ignore drops on days where this stop cannot be moved.
+function addDropTarget(control, onDrop, acceptsDrop = () => true) {
   control.addEventListener("dragover", event => {
-    if (!draggedStop) return;
+    if (!draggedStop || !acceptsDrop()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     control.classList.add("drop-target");
@@ -331,7 +367,7 @@ function addDropTarget(control, onDrop) {
     if (!event.relatedTarget || !control.contains(event.relatedTarget)) control.classList.remove("drop-target");
   });
   control.addEventListener("drop", event => {
-    if (!draggedStop) return;
+    if (!draggedStop || !acceptsDrop()) return;
     event.preventDefault();
     onDrop(event);
     if (draggedStop) {
@@ -455,7 +491,7 @@ function renderItinerary(list, stops) {
       direction.disabled = !adjacent;
       moveOptions.append(direction);
     }
-    if (trip.arrival !== trip.departure) {
+    if (destinationDayCount(tripDestinations()[stop.destinationIndex ?? 0]) > 1) {
       const date = button("Change day", () => chooseMoveDay(stop));
       date.className = "button button-outline";
       moveOptions.append(date);
@@ -487,14 +523,21 @@ function renderPlan() {
   byId("unpriced-total").textContent = countLabel(unpriced, "stop");
 }
 
+// Update the itinerary, explorer and map together when the visit day changes.
 function updateDay(day, { keepMapScope = false, keepWorkspace = false } = {}) {
-  if (!trip || !Number.isFinite(dayStamp(day))) return;
-  if (dayDifference(trip.arrival, day) < 0 || dayDifference(day, trip.departure) < 0) return;
+  if (!trip || !day) return;
+  const destinationIndex = tripDestinationIndex(day);
+  if (destinationIndex < 0) return;
+  const destinationChanged = destinationIndex !== activeDestinationIndex();
   if (!keepMapScope && day !== activeDay) byId("map-scope").value = "day";
   if (!keepWorkspace) mapTool = "itinerary";
   activeDay = day;
   resetMapSelection();
   endDrag();
+  if (destinationChanged) {
+    placeSearchState().page = 0;
+    ensureDiscovery();
+  }
   announceSelection();
   renderDayStrip();
   renderDay();
@@ -508,10 +551,11 @@ function bindItineraryEditor() {
     max: trip.departure,
     start: trip.arrival,
     end: trip.departure,
+    isSelectable: date => tripDestinationIndex(date) >= 0,
     onSelect: updateDay,
   }));
-  byId("prev-day").addEventListener("click", () => updateDay(shiftedDay(activeDay, -1)));
-  byId("next-day").addEventListener("click", () => updateDay(shiftedDay(activeDay, 1)));
+  byId("prev-day").addEventListener("click", () => updateDay(adjacentTripDay(activeDay, -1)));
+  byId("next-day").addEventListener("click", () => updateDay(adjacentTripDay(activeDay, 1)));
 
   byId("add-more-places").addEventListener("click", () => showTripDialog("browse"));
   byId("back-to-itinerary").addEventListener("click", openItinerary);

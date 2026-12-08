@@ -7,6 +7,7 @@ export function distanceSquared(first, second) {
   return (first.lat - second.lat) ** 2 + east ** 2;
 }
 
+// Give the scheduled dates room for an even share of the available stops.
 export function planDays(arrivalTime, tripDays, stopCount, forecast) {
   const scheduledDays = Math.min(tripDays, stopCount);
   const stopsEachDay = Math.floor(stopCount / scheduledDays);
@@ -23,6 +24,7 @@ export function planDays(arrivalTime, tripDays, stopCount, forecast) {
   return days;
 }
 
+// Suggest indoor stops in rain, heavy cloud, or extreme temperatures.
 function weatherPreference(weather) {
   if (!weather) return null;
   const { condition, high } = weather;
@@ -31,6 +33,7 @@ function weatherPreference(weather) {
   return ["clear", "partly-cloudy"].includes(condition) ? "outdoor" : null;
 }
 
+// Assign places once per visit, then return them in date order.
 export function scheduleStops(days, places, lowBudget) {
   const remaining = new Set(places);
   const byDay = new Map(days.map(({ date }) => [date, []]));

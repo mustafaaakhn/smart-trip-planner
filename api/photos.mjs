@@ -4,6 +4,7 @@ const wikimediaAgent = "SmartTripPlanner/1.0 (local student travel planner)";
 const photoHosts = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 const flickrLicenses = { by: "CC BY", "by-sa": "CC BY-SA", cc0: "CC0", pdm: "Public Domain Mark" };
 
+// Commons can supply a file title with or without the namespace prefix.
 export function photoFileName(value) {
   const file = typeof value === "string" ? value.trim().replace(/^File:/i, "") : "";
   if (!file || file.length > 255 || /[\x00-\x1f\x7f|<>]/.test(file)) return "";
@@ -26,6 +27,7 @@ async function query(url, params, signal, fetchUpstream) {
   return response.json();
 }
 
+// Commons credits may contain markup, but the UI displays plain attribution.
 function textOnly(value) {
   return typeof value === "string" ? value.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 180) : "";
 }
@@ -79,6 +81,7 @@ async function wikipediaImage(name, lat, lon, signal, fetchUpstream) {
   return Math.hypot(north, east) <= 350 ? photoFileName(page.pageimage) : "";
 }
 
+// Start with the known file or Wikidata item before trying a Wikipedia title.
 async function findWikimediaPhoto({ item, file, name, lat, lon }, signal, fetchUpstream) {
   const attempted = new Set();
   function checkFile(candidate) {
@@ -117,6 +120,7 @@ function flickrPhoto(result) {
   return { image, source, author, license: `${flickrLicenses[result.license]} ${result.license_version}`, provider: "flickr" };
 }
 
+// Require the result to match both the place name and the city.
 async function findFlickrPhoto(name, city, signal, fetchUpstream) {
   const placeName = normalizeName(name);
   const cityName = normalizeName(city);

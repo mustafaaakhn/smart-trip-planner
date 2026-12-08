@@ -6,20 +6,24 @@ function readSavedTrips() {
   return value;
 }
 
+// Keep the Google Place ID and its destination so details can be loaded again.
 function placeForStorage(place) {
-  // Save just the ID for Google Maps places and load their details again when opened.
-  return place.googlePlaceId ? { id: place.id, googlePlaceId: place.googlePlaceId } : place;
+  if (!place.googlePlaceId) return place;
+  const { id, googlePlaceId, destinationIndex } = place;
+  return { id, googlePlaceId, destinationIndex };
 }
 
 function restorePlace(place) {
   return place.googlePlaceId ? { ...place, name: "Google Maps place", matches: [] } : place;
 }
 
+// Fill in Google place details after the saved trip is already visible.
 async function restoreGooglePlaces(currentItinerary) {
   const googlePlaces = tripExtras.places.filter(place => place.googlePlaceId);
   await Promise.allSettled(googlePlaces.map(async entry => {
-    const place = await tripMap.lookupGooglePlace(entry.googlePlaceId);
+    const result = await tripMap.lookupGooglePlace(entry.googlePlaceId);
     if (currentItinerary !== itinerary) return;
+    const place = scopeTripPlace(result, entry.destinationIndex ?? 0);
     tripExtras.places = tripExtras.places.map(item => item.id === entry.id ? place : item);
     for (const stop of itinerary.stops) if (stop.place.id === entry.id) stop.place = place;
     renderDay();
@@ -31,6 +35,7 @@ function showStorageError(message = "") {
   status(byId("popup-storage-status"), message, Boolean(message));
 }
 
+// Keep the latest version of the trip at the top of browser history.
 function persistTrip() {
   if (!trip) return false;
   try {
@@ -57,6 +62,7 @@ function persistTrip() {
   return true;
 }
 
+// Restore the saved stops and rebuild the shortlist used by the map and editor.
 async function openTrip(entry) {
   if (entry.id === itinerary.savedId) {
     showView("results");
@@ -99,7 +105,7 @@ async function openTrip(entry) {
 }
 
 function deleteTrip(entry) {
-  if (!window.confirm(`Delete the saved trip to ${entry.trip.city.name}?`)) return;
+  if (!window.confirm(`Delete the saved trip to ${tripDestinationLabel(entry.trip)}?`)) return;
   try {
     const remaining = readSavedTrips().filter(item => item.id !== entry.id);
     localStorage.setItem(storageKey, JSON.stringify(remaining));
@@ -125,14 +131,15 @@ function renderSavedTrips() {
     const saved = readSavedTrips();
     byId("saved-empty").hidden = Boolean(saved.length);
     for (const entry of saved) {
+      const destinations = tripDestinationLabel(entry.trip);
       const row = element("article", "saved-trip");
       const open = button("", () => openTrip(entry));
       open.className = "saved-trip-open";
-      open.setAttribute("aria-label", `Open trip to ${cityLabel(entry.trip.city)}, ${tripLabel(entry.trip)}`);
+      open.setAttribute("aria-label", `Open trip to ${destinations}, ${tripLabel(entry.trip)}`);
       const marker = element("span", "choice-icon");
       marker.append(icon("pin"));
       const description = element("span", "saved-trip-copy");
-      description.append(element("strong", "", cityLabel(entry.trip.city)));
+      description.append(element("strong", "", destinations));
       description.append(element("span", "saved-trip-dates", tripLabel(entry.trip)));
       const picked = entry.details?.places?.length || 0;
       const summary = !entry.selections.length && picked ? countLabel(picked, "selected place") : countLabel(entry.selections.length, "stop");
@@ -141,7 +148,7 @@ function renderSavedTrips() {
       const remove = button("", () => deleteTrip(entry));
       remove.className = "button button-quiet icon-button saved-delete";
       remove.title = "Delete trip";
-      remove.setAttribute("aria-label", `Delete trip to ${entry.trip.city.name}`);
+      remove.setAttribute("aria-label", `Delete trip to ${destinations}`);
       remove.append(icon("close"));
       row.append(open, remove);
       list.append(row);

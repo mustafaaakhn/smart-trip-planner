@@ -7,6 +7,7 @@ const failedRefreshDelay = 60_000;
 const radiusKm = 12;
 const recommendationLimit = 24;
 
+// Use the name and the short type description to match trip interests.
 function attractionCategory(name, description) {
   const type = description.split(/\s+(?:in|near|at|of)\s+|[,.]/i, 1)[0];
   const label = `${name} ${type}`;
@@ -16,6 +17,7 @@ function attractionCategory(name, description) {
     ? "nature" : "culture";
 }
 
+// Keep ranked landmarks with valid coordinates and a Wikidata reference.
 function normalizeAttraction(record) {
   const wikidata = typeof record?.id === "string" ? photoItemId(record.id.match(/^wikidata-(q\d+)$/i)?.[1]?.toUpperCase()) : "";
   const name = typeof record?.name === "string" ? record.name.trim() : "";
@@ -32,6 +34,7 @@ function normalizeAttraction(record) {
   } };
 }
 
+// Screen the catalog by great-circle distance from the city center.
 function isNearby({ lat, lon }, city) {
   const radians = Math.PI / 180;
   const north = Math.sin((lat - city.lat) * radians / 2);
@@ -62,6 +65,7 @@ async function fetchCatalog(fetchUpstream) {
   }
 }
 
+// Share the catalog cache while filtering recommendations for each city.
 export function createAttractionLookup(fetchUpstream) {
   let catalog;
   let pending;
